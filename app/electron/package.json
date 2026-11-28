@@ -10,8 +10,8 @@
     "pack": "npm run build && capacitor-electron vendor && electron-builder --config electron-builder.config.js"
   },
   "devDependencies": {
-    "@capacitor/core": "^8.5.3",
-    "@capawesome/capacitor-electron": "^0.2.2",
+    "@capacitor/core": "^8.6.3",
+    "@capawesome/capacitor-electron": "^0.2.3",
     "electron": "^43.8.1",
     "electron-builder": "^26.18.0",
     "typescript": "^7.0.2"
