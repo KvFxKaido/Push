@@ -11,7 +11,7 @@
   },
   "devDependencies": {
     "@capacitor/core": "^8.5.3",
-    "@capawesome/capacitor-electron": "^0.2.2",
+    "@capawesome/capacitor-electron": "^0.2.3",
     "electron": "^43.8.1",
     "electron-builder": "^26.18.0",
     "typescript": "^7.0.2"
