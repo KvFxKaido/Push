@@ -106,7 +106,7 @@
     "typescript-go": "npm:typescript@~7.0.2",
     "vite": "^8.1.6",
     "vitest": "^4.1.11",
-    "ws": "^8.21.1"
+    "ws": "^8.23.0"
   },
   "engines": {
     "node": ">=24"
