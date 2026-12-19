@@ -703,7 +703,7 @@ export interface InPageCoderKernelSpec {
   /** Fully-built task preamble — the kernel consumes it verbatim. */
   taskPreamble: string;
   /**
-   * Raw visible-transcript seed for conversational lead turns. The provider
+   * Raw visible transcript for both conversation and coding turns. The provider
    * stream's `toLLMMessages` runs the single context transform over it each
    * round (no pre-transform — see inline-conversation-context.ts); the digest
    * inputs below feed that transform.
@@ -714,11 +714,9 @@ export interface InPageCoderKernelSpec {
   /** User-linked library text rendered into the lead system prompt. */
   linkedLibraryContent?: string;
   /**
-   * Session-digest inputs threaded to the stream's context transform for
-   * conversational lead turns. `records` is the scope-filtered memory store
-   * prefetch; `priorSessionDigest` is the last digest this chat emitted (for
-   * cross-turn merge); `onSessionDigestEmitted` caches the merged digest. All
-   * undefined on task turns and the delegated arc.
+   * Digest inputs for the stream's context transform. Inline turns share the
+   * chat-scoped prefetch and the last emitted digest across changes of intent.
+   * Delegated runs can omit these inputs.
    */
   sessionDigestRecords?: ReadonlyArray<MemoryRecord>;
   priorSessionDigest?: SessionDigest;

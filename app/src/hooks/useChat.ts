@@ -726,7 +726,7 @@ export function useChat(
       try {
         if (engineTrigger === 'inline-delegation') {
           // biome-ignore format: one-call lane dispatch; the lane module (chat-send-inline.ts) owns the logic.
-          const lane = await startInlineCoderTurn(loopCtx, { trimmedText, attachments, apiMessages, runId: runEngineStateRef.current.runId, agentsMdRef, instructionFilenameRef, getVerificationPolicyForChat });
+          const lane = await startInlineCoderTurn(loopCtx, { trimmedText, apiMessages, runId: runEngineStateRef.current.runId, agentsMdRef, instructionFilenameRef, getVerificationPolicyForChat });
           loopCompletedNormally = lane.completedNormally;
         } else {
           // Pre-turn LLM compaction (fails soft; sync heuristic backstops). Coordinator: chat-compaction.ts.

@@ -75,10 +75,6 @@ import { buildToolMeta, buildToolResultMessage } from '@/lib/chat-tool-messages'
 import { strandedReasoningAnswerText } from '@/lib/message-content';
 import { splitVisibleContent } from '@push/lib/tool-prose';
 import {
-  buildPriorTurnAttachmentParts,
-  mergeInitialUserContentParts,
-} from '@/lib/attachment-content-parts';
-import {
   buildLinkedLibraryContext,
   spliceLinkedImagesIntoLastUser,
 } from '@/lib/linked-library-context';
@@ -90,14 +86,9 @@ import type { CoderCheckpointState } from '@push/lib/coder-agent';
 import type { CoderWorkingMemory } from '@push/lib/working-memory';
 import type { RunEventInput } from '@push/lib/runtime-contract';
 import { taskLikelyRequiresMutation } from '@push/lib/task-ledger';
-import type {
-  LlmContentPart,
-  LlmMessage,
-  PushStream,
-  PushStreamEvent,
-} from '@push/lib/provider-contract';
+import type { LlmMessage, PushStream, PushStreamEvent } from '@push/lib/provider-contract';
 import type { VerificationPolicy } from '@/lib/verification-policy';
-import type { AttachmentData, ChatCard, ChatMessage } from '@/types';
+import type { ChatCard, ChatMessage } from '@/types';
 import type { SendLoopContext } from './chat-send-types';
 
 // ---------------------------------------------------------------------------
@@ -107,9 +98,7 @@ import type { SendLoopContext } from './chat-send-types';
 export interface InlineCoderTurnArgs {
   /** The user's raw turn — the kernel's task, verbatim. */
   trimmedText: string;
-  /** Current-turn attachments, converted into multipart content for the kernel. */
-  attachments?: AttachmentData[];
-  /** Seed transcript from `prepareSendContext` (ends with the user turn). */
+  /** Prepared transcript, including the current user message and its attachments. */
   apiMessages: ChatMessage[];
   /** Engine run id (post-`acquireRunSession`), for the measurement logs. */
   runId: string;
@@ -124,9 +113,8 @@ export interface InlineCoderTurnResult {
 }
 
 // ---------------------------------------------------------------------------
-// Prior-context seeding (decision doc, open question 1: bounded
-// recent-history block in the preamble for v1 — mirrors the shape of the
-// DO's `formatPriorTurnsPreamble`, but from the local transcript).
+// Compact fallback for optional kernel phase resets. Normal turns start from
+// the managed transcript, even when the user asks for an edit.
 // ---------------------------------------------------------------------------
 
 const PRIOR_TURNS_MAX = 6;
@@ -143,13 +131,7 @@ function priorTurnText(m: ChatMessage): string {
   return (m.displayContent ?? m.content).trim() || (strandedReasoningAnswerText(m) ?? '');
 }
 
-/**
- * The shared prior-turn window: the messages `buildInlineTurnPreamble` renders
- * and the attachment extraction walks. One function so the two consumers can't
- * drift (they were previously hand-copied filters). `visibleToModel !== false`
- * mirrors the Orchestrator's filterVisibleStage — display-only messages (fork
- * dividers, aborted partials) never reach the wire.
- */
+/** Keep the reset preamble free of tool traffic and display-only messages. */
 function priorTurnWindow(apiMessages: ReadonlyArray<ChatMessage>): ChatMessage[] {
   return apiMessages
     .slice(0, -1)
@@ -294,7 +276,7 @@ export function createInlineTranscriptMirror(
 type InlineTurnOutcome = 'ok' | 'aborted' | 'failed' | 'precondition-failed';
 
 /**
- * Message-count threshold above which a conversational turn prefetches memory
+ * Message-count threshold above which an inline turn prefetches memory
  * records for the session-digest stage even without a compaction marker.
  * Mirrors `MIN_MESSAGES_BEFORE_PREFETCH` in `chat-stream-round.ts` (rough gate;
  * the real compaction decision happens in `manageContext`).
@@ -432,11 +414,8 @@ type ToolCompleteEvent = Extract<RunEventInput, { type: 'tool.execution_complete
  * group → final answer, instead of one adjacent block that
  * `groupChatMessages` collapses into a single summary row at completion.
  *
- * These messages are display-only: the prose message carries
- * `visibleToModel: false` (and `buildInlineTurnPreamble` filters
- * !isToolCall && !isToolResult from the next turn's model context), and
- * checkpoints capture the kernel transcript (not conv.messages), so none of
- * this feeds back to the model or corrupts resume state.
+ * All three messages carry `visibleToModel: false` so the next transcript
+ * seed excludes them. Checkpoints capture the kernel transcript directly.
  *
  * When narration is consumed, the placeholder's streamed copy of that same
  * text is cleared in the same state update — the prose "moves" from the
@@ -805,64 +784,33 @@ export async function startInlineCoderTurn(
 
   let sessionDigestRecords: Awaited<ReturnType<ReturnType<typeof getDefaultMemoryStore>['list']>> =
     [];
-  if (!taskInFlight) {
-    // Mirror the Orchestrator's prefetch gate (chat-stream-round.ts): the memory
-    // store's `list(predicate)` loads every record before filtering, so only pay
-    // it when the session-digest stage can actually fire — a prior compaction
-    // marker already in the transcript, or enough messages that compaction is
-    // plausible this turn. Otherwise the digest no-ops and the read is wasted
-    // work on every conversational turn (PR #574 review).
-    const compactionLikely =
-      apiMessagesForContext.some(
-        (m) =>
-          typeof m.content === 'string' &&
-          (m.content.includes('[CONTEXT DIGEST]') ||
-            m.content.includes(SESSION_DIGEST_HEADER) ||
-            m.content.includes('[USER_GOAL]')),
-      ) || apiMessagesForContext.length > MIN_MESSAGES_BEFORE_INLINE_PREFETCH;
-    if (compactionLikely) {
-      try {
-        const listed = getDefaultMemoryStore().list((record) => record.scope.chatId === chatId);
-        sessionDigestRecords = await Promise.resolve(listed);
-      } catch {
-        sessionDigestRecords = [];
-      }
+  // Mirror the Orchestrator's prefetch gate (chat-stream-round.ts): the memory
+  // store's `list(predicate)` loads every record before filtering, so only pay
+  // it when the session-digest stage can actually fire — a prior compaction
+  // marker already in the transcript, or enough messages that compaction is
+  // plausible this turn. Otherwise the digest no-ops and the read is wasted
+  // work on every short turn (PR #574 review).
+  const compactionLikely =
+    apiMessagesForContext.some(
+      (m) =>
+        typeof m.content === 'string' &&
+        (m.content.includes('[CONTEXT DIGEST]') ||
+          m.content.includes(SESSION_DIGEST_HEADER) ||
+          m.content.includes('[USER_GOAL]')),
+    ) || apiMessagesForContext.length > MIN_MESSAGES_BEFORE_INLINE_PREFETCH;
+  if (compactionLikely) {
+    try {
+      const listed = getDefaultMemoryStore().list((record) => record.scope.chatId === chatId);
+      sessionDigestRecords = await Promise.resolve(listed);
+    } catch {
+      sessionDigestRecords = [];
     }
   }
 
   const taskPreamble = buildInlineTurnPreamble(args.trimmedText, apiMessagesForContext);
-  // Conversational turns seed the kernel with the raw visible transcript and let
-  // the provider stream's `toLLMMessages` run the single context transform
-  // (compaction / USER_GOAL / session digest / safety net) with the digest
-  // inputs threaded below — no pre-transform here, so history management happens
-  // exactly once (see inline-conversation-context.ts).
-  const initialMessages = !taskInFlight
-    ? buildInlineConversationSeed(apiMessagesForContext)
-    : undefined;
-
-  // The exact window buildInlineTurnPreamble renders (shared helper) so
-  // attachment extraction never drifts outside the text preamble's horizon.
-  const priorWindow = priorTurnWindow(apiMessagesForContext);
-
-  // Collect attachment parts from that window. Prefer pre-converted
-  // contentParts (kernel turns store images there, not in attachments);
-  // fall back to AttachmentData for web-UI user messages.
-  const priorAttParts: LlmContentPart[] = priorWindow.flatMap((m) => {
-    if (m.contentParts && m.contentParts.length > 0) {
-      return m.contentParts.filter((p) => p.type === 'image_url');
-    }
-    if (m.role === 'user' && m.attachments && m.attachments.length > 0) {
-      return buildPriorTurnAttachmentParts(m.attachments);
-    }
-    return [];
-  });
-
-  // preamble text → prior-turn images → current-turn images; undefined when
-  // there's no multimodal content (kernel uses the plain taskPreamble string).
-  const initialUserContentParts = mergeInitialUserContentParts(taskPreamble, priorAttParts, [
-    ...(args.attachments ?? []),
-    ...linkedLibraryPayload.imageAttachments,
-  ]);
+  // Intent affects the task guards, never the transcript. The stream applies
+  // its context budget and digest once per round.
+  const initialMessages = buildInlineConversationSeed(apiMessagesForContext);
 
   let result: Awaited<ReturnType<typeof runInPageCoderKernel>>;
   try {
@@ -873,17 +821,12 @@ export async function startInlineCoderTurn(
         sandboxId,
         taskPreamble,
         initialMessages,
-        initialUserContentParts,
         linkedLibraryContent: linkedLibraryPayload.systemText,
-        // Digest inputs for the stream's single context transform (only the
-        // conversational seed needs them; task turns leave them undefined).
-        sessionDigestRecords: !taskInFlight ? sessionDigestRecords : undefined,
-        priorSessionDigest: !taskInFlight ? _lastInlineSessionDigests.get(chatId) : undefined,
-        onSessionDigestEmitted: !taskInFlight
-          ? (digest) => {
-              if (digest) recordInlineSessionDigest(chatId, digest);
-            }
-          : undefined,
+        sessionDigestRecords,
+        priorSessionDigest: _lastInlineSessionDigests.get(chatId),
+        onSessionDigestEmitted: (digest) => {
+          if (digest) recordInlineSessionDigest(chatId, digest);
+        },
         branchContext: {
           activeBranch,
           defaultBranch: branchInfo?.defaultBranch || 'main',
