@@ -30,9 +30,10 @@ export function historyForModel(
   model: string | undefined,
   textOnly = false,
 ): ChatMessage[] {
-  return messages.map((message, index) => {
-    // The composer checks new attachments. Earlier images can predate a text-only model.
-    if (textOnly && index < messages.length - 1 && message.attachments?.some(isImage)) {
+  return messages.map((message) => {
+    // Images can predate a text-only model. That includes the last message: regenerate and
+    // edit-resend replay a stored prompt without passing the composer's attachment check.
+    if (textOnly && message.attachments?.some(isImage)) {
       const images = message.attachments.filter(isImage);
       const notes = images.map((a) => `[Image omitted for text-only model: ${a.filename}]`);
       return {

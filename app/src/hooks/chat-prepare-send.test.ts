@@ -322,6 +322,52 @@ describe('prepareSendContext — provider/model lock', () => {
     expect(setLastUsedProvider).not.toHaveBeenCalled();
   });
 
+  it('omits a replayed prompt image when the chat has moved to a text-only model', async () => {
+    const prompt: ChatMessage = {
+      id: 'u',
+      role: 'user',
+      content: 'What is in this screenshot?',
+      timestamp: 1,
+      status: 'done',
+      attachments: [
+        {
+          id: 'img',
+          type: 'image',
+          filename: 'shot.png',
+          mimeType: 'image/png',
+          sizeBytes: 6,
+          content: 'data:image/png;base64,abc123',
+        },
+      ],
+    };
+    const original = makeConversation({
+      provider: 'openai',
+      model: 'gpt-5-mini',
+      messages: [prompt, { id: 'a', role: 'assistant', content: 'A chart.', timestamp: 2 }],
+    });
+    const chat = switchConversationModel(original, 'deepseek', 'deepseek-v4-pro');
+    const refs = makeRefs({ conversationsRef: { current: { [chat.id]: chat } } });
+    const callbacks = makeCallbacks();
+    callbacks.capturedConversations[chat.id] = chat;
+    // Regenerate replays the stored prompt as the last message, bypassing the composer.
+    const result = await prepareSendContext(
+      {
+        trimmedText: prompt.content,
+        attachments: prompt.attachments,
+        options: { existingUserMessage: prompt, baseMessages: [prompt] },
+        chatId: chat.id,
+      },
+      refs,
+      callbacks,
+    );
+    expect(result.resolvedModel).toBe('deepseek-v4-pro');
+    expect(result.apiMessages).toHaveLength(1);
+    expect(result.apiMessages[0].attachments).toEqual([]);
+    expect(result.apiMessages[0].content).toContain('shot.png');
+    // The stored prompt keeps its image for a later switch back.
+    expect(prompt.attachments).toHaveLength(1);
+  });
+
   it('locks the active provider on a new conversation and persists the choice globally', async () => {
     const refs = makeRefs({ conversationsRef: { current: { 'chat-1': makeConversation() } } });
     const callbacks = makeCallbacks();
