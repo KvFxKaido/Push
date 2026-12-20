@@ -47,7 +47,13 @@ export function historyForModel(
 
     // Keep the portable text transcript (including fenced calls and results). Signed and
     // encrypted reasoning and native tool IDs belong to the original model's wire format.
-    const copy = { ...message, content: strandedReasoningAnswerText(message) ?? message.content };
+    const copy = {
+      ...message,
+      content: withNativeToolCalls(
+        strandedReasoningAnswerText(message) ?? message.content,
+        message.toolUses,
+      ),
+    };
     delete copy.thinking;
     delete copy.reasoningBlocks;
     delete copy.responsesReasoningItems;
@@ -55,6 +61,20 @@ export function historyForModel(
     delete copy.toolResults;
     return copy;
   });
+}
+
+/**
+ * A native tool call exists only in the `toolUses` sidecar, never in the content. Render it as
+ * the fenced text form before the sidecar is removed, so its result keeps the request that
+ * explains it. A text-dispatched call is already in the content and is left alone.
+ */
+function withNativeToolCalls(content: string, toolUses: ChatMessage['toolUses']): string {
+  const missing = (toolUses ?? []).filter((use) => !content.includes(JSON.stringify(use.name)));
+  if (missing.length === 0) return content;
+  const calls = missing.map(
+    (use) => `\`\`\`json\n${JSON.stringify({ tool: use.name, args: use.input ?? {} })}\n\`\`\``,
+  );
+  return [content.trim(), ...calls].filter(Boolean).join('\n');
 }
 
 function isImage(attachment: { type: string }): boolean {

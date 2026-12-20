@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { Conversation } from '@/types';
 import { historyForModel, switchConversationModel } from './chat-model-switch';
 
+// A text-dispatched call: the request is in the content as well as the sidecar.
+const TEXT_CALL = '```json\n{"tool":"read_file","args":{}}\n```';
+
 const chat: Conversation = {
   id: 'same-chat',
   title: 'Push',
@@ -30,7 +33,7 @@ const chat: Conversation = {
     {
       id: '2',
       role: 'assistant',
-      content: 'read_file()',
+      content: TEXT_CALL,
       timestamp: 2,
       isToolCall: true,
       reasoningBlocks: [{ type: 'thinking', text: 'private', signature: 'signed' }],
@@ -52,7 +55,7 @@ describe('chat model switching', () => {
     const next = switchConversationModel(chat, 'anthropic', ' b ');
     expect(next).toMatchObject({ id: chat.id, branch: 'revival', model: 'b', lastMessageAt: 3 });
     const api = historyForModel(next.messages, 'anthropic', 'b');
-    expect(api.map((m) => m.content)).toEqual(['Look here', 'read_file()', 'result']);
+    expect(api.map((m) => m.content)).toEqual(['Look here', TEXT_CALL, 'result']);
     expect(api[1].reasoningBlocks).toBeUndefined();
     expect(api[1].toolUses).toBeUndefined();
     expect(api[2].toolResults).toBeUndefined();
@@ -81,6 +84,46 @@ describe('chat model switching', () => {
     expect(api[3].responsesReasoningItems).toBeUndefined();
     expect(restored.messages[3].modelSource).toEqual({ provider: 'openai', model: 'a' });
     expect(restored.messages[3].responsesReasoningItems).toHaveLength(1);
+  });
+
+  it('keeps a native tool call as text when its sidecar is removed', () => {
+    const native: Conversation = {
+      ...chat,
+      messages: [
+        { id: '1', role: 'user', content: 'Check the config', timestamp: 1 },
+        {
+          id: '2',
+          role: 'assistant',
+          content: '',
+          timestamp: 2,
+          isToolCall: true,
+          toolUses: [
+            { type: 'tool_use', id: 'x', name: 'read_file', input: { path: 'app/config.ts' } },
+          ],
+        },
+        {
+          id: '3',
+          role: 'assistant',
+          content: '```json\n{"tool":"list_dir","args":{"path":"app"}}\n```',
+          timestamp: 3,
+          isToolCall: true,
+          toolUses: [{ type: 'tool_use', id: 'y', name: 'list_dir', input: { path: 'app' } }],
+        },
+      ],
+    };
+    const next = switchConversationModel(native, 'openai', 'b');
+    const api = historyForModel(next.messages, 'openai', 'b');
+    // A native call lives only in the sidecar, so it is rendered before the sidecar goes.
+    expect(api[1].toolUses).toBeUndefined();
+    expect(JSON.parse(api[1].content.replace(/```(json)?/g, ''))).toEqual({
+      tool: 'read_file',
+      args: { path: 'app/config.ts' },
+    });
+    // A text-dispatched call is already in the content and is not repeated.
+    expect(api[2].content).toBe(native.messages[2].content);
+    // Storage keeps the original shape for a switch back.
+    expect(next.messages[1].content).toBe('');
+    expect(next.messages[1].toolUses).toHaveLength(1);
   });
 
   it('ignores empty, unchanged and daemon-owned selections', () => {
