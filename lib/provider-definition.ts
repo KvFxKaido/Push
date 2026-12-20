@@ -127,6 +127,9 @@ export function getProviderToolPublicName(
   );
 }
 
+/** Stands for the account id in a per-account CLI `defaultUrl` until one is set. */
+export const ACCOUNT_PLACEHOLDER = '{account}';
+
 export interface ProviderCliDefinition {
   /** CLI/provider picker declaration order. */
   readonly order: number;

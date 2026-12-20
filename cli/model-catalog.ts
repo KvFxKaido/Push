@@ -14,6 +14,11 @@ import {
   ZEN_MODELS,
   type SharedProviderModelId,
 } from '../lib/provider-models.ts';
+import {
+  cloudflareSelectableModelIds,
+  type CloudflareCatalogEntry,
+} from '../lib/cloudflare-models.ts';
+import { ACCOUNT_PLACEHOLDER } from '../lib/provider-definition.ts';
 
 export { FIREWORKS_MODELS, OLLAMA_MODELS, OPENROUTER_MODELS, SAKANA_MODELS, ZEN_MODELS };
 
@@ -48,6 +53,29 @@ function deriveModelsUrl(chatUrl: string): string {
   return chatUrl.replace(/\/(?:chat\/completions|responses)\/?$/, '/models');
 }
 
+// Workers AI's OpenAI-compatible surface has no `/models` (it answers 405); the
+// account catalog lives at `/ai/models/search`, filtered here to text models.
+const WORKERS_AI_CHAT_PATH = /\/client\/v4\/accounts\/([^/{}]+)\/ai\/v1\/chat\/completions\/?$/;
+
+function workersAiCatalogUrl(chatUrl: string): string | null {
+  if (chatUrl.includes(ACCOUNT_PLACEHOLDER)) return null;
+  let url: URL;
+  try {
+    url = new URL(chatUrl);
+  } catch {
+    return null;
+  }
+  if (url.hostname !== 'api.cloudflare.com' || !WORKERS_AI_CHAT_PATH.test(url.pathname))
+    return null;
+  url.pathname = url.pathname.replace(/\/ai\/v1\/chat\/completions\/?$/, '/ai/models/search');
+  url.search = new URLSearchParams({
+    task: 'Text Generation',
+    hide_experimental: 'true',
+    per_page: '1000',
+  }).toString();
+  return url.toString();
+}
+
 interface ProviderConfig {
   id: string;
   url: string;
@@ -72,6 +100,8 @@ interface ModelEntry {
 interface ModelsPayload {
   data?: ModelEntry[];
   models?: ModelEntry[];
+  /** Cloudflare API envelope (Workers AI `/ai/models/search`). */
+  result?: CloudflareCatalogEntry[];
 }
 
 /**
@@ -87,7 +117,11 @@ export async function fetchModels(
   const providerId = providerConfig.id;
   const curated = getCuratedModels(providerId) as string[];
 
-  const modelsUrl = deriveModelsUrl(providerConfig.url);
+  const workersAiUrl = providerId === 'cloudflare' ? workersAiCatalogUrl(providerConfig.url) : null;
+  if (providerId === 'cloudflare' && !workersAiUrl) {
+    return { models: curated, source: 'curated' };
+  }
+  const modelsUrl = workersAiUrl ?? deriveModelsUrl(providerConfig.url);
   // If URL didn't change (no /chat/completions to replace), skip live fetch
   if (modelsUrl === providerConfig.url) {
     return { models: curated, source: 'curated' };
@@ -112,7 +146,9 @@ export async function fetchModels(
     // OpenAI-compatible: { data: [{ id: "model-name" }, ...] }
     // Ollama native: { models: [{ name: "model-name" }, ...] }
     let ids: string[] = [];
-    if (Array.isArray(payload.data)) {
+    if (workersAiUrl) {
+      ids = Array.isArray(payload.result) ? cloudflareSelectableModelIds(payload.result) : [];
+    } else if (Array.isArray(payload.data)) {
       ids = payload.data.map((m: ModelEntry) => m.id || m.name || '').filter(Boolean);
     } else if (Array.isArray(payload.models)) {
       ids = payload.models.map((m: ModelEntry) => m.name || m.id || m.model || '').filter(Boolean);

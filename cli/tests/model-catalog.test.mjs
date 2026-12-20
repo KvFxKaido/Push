@@ -180,4 +180,65 @@ describe('fetchModels', () => {
     assert.equal(capturedUrl, 'https://api.openai.com/v1/models');
     assert.deepEqual(result, { models: ['gpt-test'], source: 'live' });
   });
+
+  it('lists Workers AI models from the account catalog, not /models', async () => {
+    let capturedUrl;
+    let capturedAuth;
+    globalThis.fetch = async (url, init) => {
+      capturedUrl = new URL(String(url));
+      capturedAuth = init.headers.Authorization;
+      const text = { name: 'Text Generation' };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          result: [
+            { name: '@cf/zz/new-model', task: text },
+            { name: DEFAULT_MODELS.cloudflare, task: text },
+            { name: '@cf/openai/whisper', task: { name: 'Automatic Speech Recognition' } },
+            {
+              name: '@cf/old/retired',
+              task: text,
+              properties: [{ property_id: 'planned_deprecation_date', value: '2020-01-01' }],
+            },
+          ],
+        }),
+      };
+    };
+
+    const result = await fetchModels(
+      {
+        id: 'cloudflare',
+        url: 'https://api.cloudflare.com/client/v4/accounts/acct123/ai/v1/chat/completions',
+      },
+      'cf-token',
+    );
+
+    assert.equal(capturedUrl.pathname, '/client/v4/accounts/acct123/ai/models/search');
+    assert.equal(capturedUrl.searchParams.get('task'), 'Text Generation');
+    assert.equal(capturedAuth, 'Bearer cf-token');
+    assert.deepEqual(result, {
+      models: [DEFAULT_MODELS.cloudflare, '@cf/zz/new-model'],
+      source: 'live',
+    });
+  });
+
+  it('keeps the curated Workers AI list when the account id is missing', async () => {
+    let called = false;
+    globalThis.fetch = async () => {
+      called = true;
+      throw new Error('should not fetch');
+    };
+    const result = await fetchModels(
+      {
+        id: 'cloudflare',
+        url: 'https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1/chat/completions',
+      },
+      'cf-token',
+    );
+    assert.equal(called, false);
+    assert.equal(result.source, 'curated');
+    assert.deepEqual(result.models, getCuratedModels('cloudflare'));
+  });
 });

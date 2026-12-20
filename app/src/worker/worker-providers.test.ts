@@ -2642,6 +2642,40 @@ describe('handleCloudflareModels', () => {
     ]);
   });
 
+  it('drops models whose planned deprecation date has passed', async () => {
+    // Workers AI answers 410 for a retired model, and the catalog can still
+    // list it with its planned_deprecation_date until it is removed.
+    const textGeneration = { id: 'text-generation', name: 'Text Generation', description: '' };
+    const models = vi.fn(async () => [
+      {
+        id: 'a',
+        name: '@cf/old/retired',
+        description: '',
+        source: 1,
+        task: textGeneration,
+        tags: [],
+        properties: [{ property_id: 'planned_deprecation_date', value: '2020-01-01' }],
+      },
+      {
+        id: 'b',
+        name: '@cf/new/retiring-later',
+        description: '',
+        source: 1,
+        task: textGeneration,
+        tags: [],
+        properties: [{ property_id: 'planned_deprecation_date', value: '2999-01-01' }],
+      },
+    ]);
+    const response = await handleCloudflareModels(
+      makeModelsRequest(),
+      makeEnv({ AI: { models } as unknown as Env['AI'] }),
+    );
+
+    expect(await response.json()).toEqual([
+      { id: '@cf/new/retiring-later', functionCalling: false },
+    ]);
+  });
+
   it('returns 401 when the Worker has no AI binding configured', async () => {
     const response = await handleCloudflareModels(makeModelsRequest(), makeEnv());
     expect(response.status).toBe(401);
