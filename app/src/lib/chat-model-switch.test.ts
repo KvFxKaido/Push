@@ -126,6 +126,74 @@ describe('chat model switching', () => {
     expect(next.messages[1].toolUses).toHaveLength(1);
   });
 
+  it('detects an existing call by structure, not by the tool name appearing in text', () => {
+    const use = {
+      type: 'tool_use' as const,
+      id: 'x',
+      name: 'read_file',
+      input: { path: 'a.ts' },
+    };
+    const source = { provider: 'anthropic' as const, model: 'a' };
+    const base = { role: 'assistant' as const, isToolCall: true, modelSource: source };
+    const api = historyForModel(
+      [
+        // Prose that quotes the tool name is not a call: the native call must still be rendered.
+        {
+          ...base,
+          id: '1',
+          timestamp: 1,
+          content: 'I will use "read_file" here.',
+          toolUses: [use],
+        },
+        // A text call with other formatting and key order is the same call: do not repeat it.
+        {
+          ...base,
+          id: '2',
+          timestamp: 2,
+          content: '```json\n{\n  "args": { "path": "a.ts" },\n  "tool": "read_file"\n}\n```',
+          toolUses: [use],
+        },
+      ],
+      'openai',
+      'b',
+    );
+    expect(api[0].content).toContain('I will use "read_file" here.');
+    expect(api[0].content).toContain('{"tool":"read_file","args":{"path":"a.ts"}}');
+    expect(api[1].content.match(/read_file/g)).toHaveLength(1);
+  });
+
+  it('removes replay data from a message whose image is also omitted', () => {
+    const api = historyForModel(
+      [
+        {
+          id: '1',
+          role: 'user',
+          content: 'screenshot captured',
+          timestamp: 1,
+          isToolResult: true,
+          modelSource: { provider: 'anthropic', model: 'a' },
+          toolResults: [{ type: 'tool_result', tool_use_id: 'x', content: 'screenshot captured' }],
+          attachments: [
+            {
+              id: 'img',
+              filename: 'shot.png',
+              type: 'image',
+              content: 'pixels',
+              mimeType: 'image/png',
+              sizeBytes: 6,
+            },
+          ],
+        },
+      ],
+      'openai',
+      'b',
+      true,
+    );
+    expect(api[0].attachments).toEqual([]);
+    expect(api[0].content).toContain('shot.png');
+    expect(api[0].toolResults).toBeUndefined();
+  });
+
   it('ignores empty, unchanged and daemon-owned selections', () => {
     expect(switchConversationModel(chat, 'anthropic', 'a')).toBe(chat);
     expect(switchConversationModel(chat, 'openai', ' ')).toBe(chat);
