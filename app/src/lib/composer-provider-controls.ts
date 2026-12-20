@@ -6,9 +6,6 @@ export const MODEL_LOCKED_MESSAGE = 'Finish or stop the current run to switch mo
 export const CHAT_PROVIDER_UNAVAILABLE_MESSAGE =
   'Chat provider unavailable. Reconnect it or switch models before sending.';
 
-export const ZEN_FREE_TIER_MESSAGE =
-  'Free Zen models only work inside OpenCode. Pick another model before sending.';
-
 interface ComposerModelControlBase {
   provider: PreferredProvider;
   value: string;

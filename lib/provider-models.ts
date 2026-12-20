@@ -341,6 +341,10 @@ export function isZenFreeTierModel(model: string): boolean {
   return id === 'big-pickle' || id.endsWith('-free');
 }
 
+/** What every surface tells the user when it refuses a free-tier Zen id. */
+export const ZEN_FREE_TIER_MESSAGE =
+  'Free Zen models only work inside OpenCode. Pick another model before sending.';
+
 // Zen renamed its Claude ids from dotted to dash versions (2026-10). A
 // persisted selection of a dotted id would keep sending an id Zen no longer
 // lists, so every reader of a stored Zen selection migrates through this map.

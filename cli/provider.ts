@@ -13,7 +13,11 @@ import {
   type ProviderDefinition,
   type ProviderStreamShape,
 } from '../lib/provider-definition.ts';
-import { migrateRenamedModel } from '../lib/provider-models.ts';
+import {
+  ZEN_FREE_TIER_MESSAGE,
+  isZenFreeTierModel,
+  migrateRenamedModel,
+} from '../lib/provider-models.ts';
 import { getZenTransport } from '../lib/zen-transport.ts';
 import { resolveAiGatewayFetchTarget } from '../lib/ai-gateway.ts';
 import { formatNativeToolCallFenced } from '../lib/openai-sse-pump.ts';
@@ -543,7 +547,20 @@ function createAdapterStream(
     );
     return (req) => {
       const model = req.model?.trim() || config.defaultModel;
-      const transport = getZenTransport(model, { go: /\/zen\/go\//.test(config.url) });
+      const go = /\/zen\/go\//.test(config.url);
+      // Free-tier ids only answer the OpenCode client: sent from here the
+      // request hangs until the timeout. Refuse with the reason instead (400 is
+      // non-retryable, so failover does not resend it). The Go endpoint has its
+      // own model table and is left alone.
+      if (!go && isZenFreeTierModel(model)) {
+        console.error(
+          JSON.stringify({ level: 'warn', event: 'zen_free_tier_refused', surface: 'cli', model }),
+        );
+        return (async function* () {
+          throw new CliProviderError(ZEN_FREE_TIER_MESSAGE, 400);
+        })();
+      }
+      const transport = getZenTransport(model, { go });
       if (transport === 'anthropic') return messagesStream(req);
       if (transport === 'responses') return responsesStream(req);
       if (transport === 'gemini') {

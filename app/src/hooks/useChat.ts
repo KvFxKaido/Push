@@ -32,11 +32,11 @@ import { useAgentDelegation } from './useAgentDelegation';
 import { useBackgroundCoderJob } from './useBackgroundCoderJob';
 import { isBackgroundModeEnabled } from '@/lib/background-mode-settings';
 import {
-  getSendBlockedMessage,
   hasActiveBackgroundJob,
   resolveSendEngineTrigger,
   startBackgroundMainChatTurn,
 } from './chat-send-background';
+import { getSendBlockedMessage } from './chat-send-guard';
 import { startInlineCoderTurn } from './chat-send-inline';
 import { useCIPoller } from './useCIPoller';
 import { useChatCardActions } from './chat-card-actions';

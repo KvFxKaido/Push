@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Conversation } from '@/types';
-import { ZEN_FREE_TIER_MESSAGE } from '@/lib/composer-provider-controls';
+import { ZEN_FREE_TIER_MESSAGE } from '@push/lib/provider-models';
 
 // useChat orchestrates ~25 modules. Its core logic is unit-tested through the
 // helpers it composes (chat-send, chat-management, chat-card-actions,

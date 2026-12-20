@@ -41,15 +41,9 @@ vi.mock('@/hooks/useUserProfile', () => ({
   getUserProfile: vi.fn(() => null),
 }));
 
-import { getActiveProvider, isProviderAvailable } from '@/lib/orchestrator';
-import { getProviderModelStorageKey } from '@push/lib/provider-definition';
-import {
-  CHAT_PROVIDER_UNAVAILABLE_MESSAGE,
-  ZEN_FREE_TIER_MESSAGE,
-} from '@/lib/composer-provider-controls';
+import { getActiveProvider } from '@/lib/orchestrator';
 import { isProviderEngineCapable } from '@/lib/provider-engine-capability';
 import {
-  getSendBlockedMessage,
   hasActiveBackgroundJob,
   resolveSendEngineTrigger,
   startBackgroundMainChatTurn,
@@ -274,49 +268,6 @@ describe('resolveSendEngineTrigger', () => {
       }),
     ).toBe('background-mode');
     expect(routeEvents).toEqual([]);
-  });
-});
-
-describe('getSendBlockedMessage', () => {
-  const chat = (provider: string, model?: string) =>
-    ({ provider, model }) as unknown as Conversation;
-
-  beforeEach(() => {
-    vi.mocked(isProviderAvailable).mockReturnValue(true);
-  });
-
-  it('allows a paid Zen model', () => {
-    expect(getSendBlockedMessage(chat('zen', 'deepseek-v4-pro'))).toBeNull();
-  });
-
-  it.each(['big-pickle', 'glm-5.3-flash-free', ' big-pickle '])(
-    'refuses the free-tier Zen model %j pinned to a chat',
-    (model) => {
-      expect(getSendBlockedMessage(chat('zen', model))).toBe(ZEN_FREE_TIER_MESSAGE);
-    },
-  );
-
-  it('refuses a new chat whose stored Zen selection is free-tier', () => {
-    vi.mocked(getActiveProvider).mockReturnValue('zen' as never);
-    storage.map.set(getProviderModelStorageKey('zen') as string, 'big-pickle');
-    expect(getSendBlockedMessage(undefined)).toBe(ZEN_FREE_TIER_MESSAGE);
-  });
-
-  it('refuses a free-tier Zen model requested for this send', () => {
-    expect(getSendBlockedMessage(undefined, { provider: 'zen', model: 'beam-free' })).toBe(
-      ZEN_FREE_TIER_MESSAGE,
-    );
-  });
-
-  it('leaves a -free id on another provider alone', () => {
-    expect(getSendBlockedMessage(chat('openrouter', 'vendor/model-free'))).toBeNull();
-  });
-
-  it('reports an unavailable pinned provider first', () => {
-    vi.mocked(isProviderAvailable).mockReturnValue(false);
-    expect(getSendBlockedMessage(chat('zen', 'big-pickle'))).toBe(
-      CHAT_PROVIDER_UNAVAILABLE_MESSAGE,
-    );
   });
 });
 

@@ -5,11 +5,13 @@ import {
   getProviderList,
   streamCompletion,
   createProviderStream,
+  classifyCliStreamError,
   PROVIDER_CONFIGS,
   DEFAULT_TIMEOUT_MS,
   MAX_RETRIES,
 } from '../provider.ts';
 import { createCliProviderStream } from '../openai-stream.ts';
+import { ZEN_FREE_TIER_MESSAGE } from '../../lib/provider-models.ts';
 import { GEMINI_MISSING_THOUGHT_SIGNATURE_PLACEHOLDER } from '../../lib/gemini-thought-signature.ts';
 
 // ─── Env helper ─────────────────────────────────────────────────
@@ -2628,5 +2630,68 @@ describe('AI Gateway cache-bypass headers (#1554)', () => {
     };
     await drain(createProviderStream(gateway, 'sk'), 'anthropic', 'claude-opus-4-7');
     assert.equal(calls[0].init.headers['cf-aig-skip-cache'], 'true');
+  });
+});
+
+describe('Zen free-tier models', () => {
+  // Free Zen ids only answer the OpenCode client; from the CLI the request
+  // hangs, so the stream refuses them before any network call.
+  const zen = {
+    id: 'zen',
+    url: 'https://opencode.ai/zen/v1/chat/completions',
+    defaultModel: 'deepseek-v4-pro',
+    apiKeyEnv: ['ZEN_API_KEY'],
+    requiresKey: true,
+  };
+
+  async function run(config, model) {
+    const original = globalThis.fetch;
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls += 1;
+      return new Response('data: [DONE]\n\n', {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    };
+    let error;
+    try {
+      for await (const _ of createProviderStream(
+        config,
+        'key',
+      )({
+        provider: 'zen',
+        model,
+        messages: [{ id: 'm0', role: 'user', content: 'hi', timestamp: 0 }],
+      })) {
+        // drain
+      }
+    } catch (err) {
+      error = err;
+    } finally {
+      globalThis.fetch = original;
+    }
+    return { error, calls };
+  }
+
+  for (const model of ['big-pickle', 'glm-5.3-flash-free']) {
+    it(`refuses ${model} without calling upstream`, async () => {
+      const { error, calls } = await run(zen, model);
+      assert.equal(error?.message, ZEN_FREE_TIER_MESSAGE);
+      assert.equal(calls, 0);
+      assert.equal(classifyCliStreamError(error).retryable, false);
+    });
+  }
+
+  it('refuses a free-tier default model when the request names none', async () => {
+    const { error, calls } = await run({ ...zen, defaultModel: 'big-pickle' }, undefined);
+    assert.equal(error?.message, ZEN_FREE_TIER_MESSAGE);
+    assert.equal(calls, 0);
+  });
+
+  it('still sends a paid model', async () => {
+    const { error, calls } = await run(zen, 'deepseek-v4-pro');
+    assert.equal(error, undefined);
+    assert.equal(calls, 1);
   });
 });

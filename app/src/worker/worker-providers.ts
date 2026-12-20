@@ -34,6 +34,8 @@ import {
   XAI_MODELS,
   ZAI_MODELS,
   KIMI_MODELS,
+  ZEN_FREE_TIER_MESSAGE,
+  isZenFreeTierModel,
   migrateRenamedModel,
 } from '@push/lib/provider-models';
 import {
@@ -1004,6 +1006,17 @@ export async function handleZenChat(incoming: Request, env: Env): Promise<Respon
       body: JSON.stringify({ ...peek.parsed, model: migrated }),
     });
     model = migrated;
+  }
+  // Free-tier ids only answer the OpenCode client: forwarded from here the
+  // upstream never responds and the request runs to the 120s timeout. Refuse
+  // with the reason instead. The web app checks this before sending
+  // (`getSendBlockedMessage`); this covers every other caller of the route.
+  if (isZenFreeTierModel(model)) {
+    wlog('warn', 'zen_free_tier_refused', { route: 'api/zen/chat', model });
+    return Response.json(
+      { error: ZEN_FREE_TIER_MESSAGE, code: 'ZEN_FREE_TIER_UNSUPPORTED' },
+      { status: 400 },
+    );
   }
   const transport = getZenTransport(model);
   if (transport === 'anthropic') return handleZenTierChat(request, env, ZEN_STANDARD_TIER);
