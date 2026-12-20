@@ -92,6 +92,13 @@ describe('classifyTurnIntent', () => {
     expect(classifyTurnIntent('do you think we should add a cache here?')).toBe('conversational');
   });
 
+  it('recognizes trailing reactions without weakening coding imperatives', () => {
+    expect(classifyTurnIntent('Thoughts? 👀')).toBe('conversational');
+    expect(classifyTurnIntent('Any objections? 🤷🏿‍♂️')).toBe('conversational');
+    expect(classifyTurnIntent('Fix the failing test? 👀')).toBe('task');
+    expect(classifyTurnIntent('Ready? Implement the plan')).toBe('task');
+  });
+
   it('defaults empty / whitespace input to task (attachment-only turns stay inline)', () => {
     expect(classifyTurnIntent('')).toBe('task');
     expect(classifyTurnIntent('   ')).toBe('task');

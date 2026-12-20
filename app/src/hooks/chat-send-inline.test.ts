@@ -652,7 +652,54 @@ describe('startInlineCoderTurn', () => {
     expect(mockNotifyWorkspaceMutation).not.toHaveBeenCalled();
   });
 
-  it('passes current-turn attachments as multipart content to the kernel spec', async () => {
+  it('keeps early constraints and long replies when discussion turns into edits', async () => {
+    const { ctx } = makeHarness();
+    const constraint = 'Keep the wired controller path intact.';
+    const decision = `${'x'.repeat(750)} Only change the dongle path.`;
+    const task = 'Implement the second option';
+    const apiMessages = [
+      msg('user', constraint),
+      msg('assistant', 'Understood.'),
+      msg('user', 'Compare both options'),
+      msg('assistant', 'First or second?'),
+      msg('user', 'What changes?'),
+      msg('assistant', decision),
+      msg('user', 'Which one?'),
+      msg('assistant', 'The second.'),
+      msg('assistant', 'display only', { visibleToModel: false }),
+      msg('user', task),
+    ];
+    await startInlineCoderTurn(ctx, laneArgs({ trimmedText: task, apiMessages }));
+
+    const [spec] = mockRunInPageCoderKernel.mock.calls[0] as [Record<string, unknown>];
+    expect(spec.taskInFlight).toBe(true);
+    expect(spec.taskExpectedToMutate).toBe(true);
+    const seed = spec.initialMessages as ChatMessage[];
+    expect(seed.map((m) => [m.role, m.content])).toEqual(
+      apiMessages.filter((m) => m.visibleToModel !== false).map((m) => [m.role, m.content]),
+    );
+    expect(mockMemoryStoreList).not.toHaveBeenCalled();
+    expect(typeof spec.onSessionDigestEmitted).toBe('function');
+  });
+
+  it('keeps digest inputs when a task follows a compacted discussion', async () => {
+    const { ctx } = makeHarness();
+    const task = 'Fix the current behavior';
+    const records = [{ id: 'prior-decision' }];
+    mockMemoryStoreList.mockReturnValueOnce(records);
+    await startInlineCoderTurn(
+      ctx,
+      laneArgs({
+        trimmedText: task,
+        apiMessages: [msg('user', '[CONTEXT DIGEST] Earlier constraints'), msg('user', task)],
+      }),
+    );
+    expect(mockMemoryStoreList).toHaveBeenCalledTimes(1);
+    const [spec] = mockRunInPageCoderKernel.mock.calls[0] as [Record<string, unknown>];
+    expect(spec.sessionDigestRecords).toEqual(records);
+  });
+
+  it('keeps attachments on their own turns when starting a task', async () => {
     const { ctx } = makeHarness();
     const attachment: AttachmentData = {
       id: 'img-1',
@@ -663,12 +710,29 @@ describe('startInlineCoderTurn', () => {
       content: 'data:image/png;base64,abc123',
     };
 
-    await startInlineCoderTurn(ctx, laneArgs({ attachments: [attachment] }));
-
+    const task = 'Fix the layout';
+    await startInlineCoderTurn(
+      ctx,
+      laneArgs({
+        trimmedText: task,
+        apiMessages: [
+          msg('user', 'Before', { attachments: [attachment] }),
+          msg('assistant', 'Show me the target.'),
+          msg('user', task, {
+            attachments: [{ ...attachment, id: 'img-2', content: 'data:image/png;base64,def456' }],
+          }),
+        ],
+      }),
+    );
     const [spec] = mockRunInPageCoderKernel.mock.calls[0] as [Record<string, unknown>];
-    expect(spec.initialUserContentParts).toEqual([
-      { type: 'text', text: spec.taskPreamble },
-      { type: 'image_url', image_url: { url: 'data:image/png;base64,abc123' } },
+    const seed = spec.initialMessages as Array<{ contentBlocks?: unknown[] }>;
+    expect(seed[0].contentBlocks).toEqual([
+      { type: 'text', text: 'Before' },
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'abc123' } },
+    ]);
+    expect(seed[2].contentBlocks).toEqual([
+      { type: 'text', text: task },
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'def456' } },
     ]);
   });
 
@@ -732,10 +796,6 @@ describe('startInlineCoderTurn', () => {
       }),
     ]);
     expect(JSON.stringify(spec.initialMessages)).not.toContain('Task:');
-    expect(spec.initialUserContentParts).toEqual([
-      { type: 'text', text: spec.taskPreamble },
-      { type: 'image_url', image_url: { url: 'data:image/png;base64,linked123' } },
-    ]);
     // Digest inputs are threaded to the kernel (→ stream's single transform),
     // not pre-applied here — so history management happens exactly once.
     expect('sessionDigestRecords' in spec).toBe(true);

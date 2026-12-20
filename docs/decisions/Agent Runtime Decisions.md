@@ -309,10 +309,11 @@ escape hatch has been retired). The full parity matrix for what a
 conversational turn must not lose lives in
 [`../runbooks/Conversational Lead Convergence.md`](<../runbooks/Conversational Lead Convergence.md>).
 Phase 0 landed: the cognitive-drift guard is now gated on `taskInFlight === false`
-(mirroring the no-fake-completion guard). Phase 1 landed: conversational inline
-turns seed the kernel from managed transcript messages and linked-library
-context instead of collapsing history into the bounded task preamble. Phase 2
-landed: the Coder kernel carries the remaining policy/observability/tool parity
+(mirroring the no-fake-completion guard). Both conversation and coding turns
+now start with the visible transcript, attachments and linked libraries. The
+stream applies the same context budget and session digest to both. The bounded
+preamble remains available for optional phase resets. Intent still controls
+task guards. Phase 2 added the remaining policy/observability/tool parity
 needed before the flip — trailing-action-intent nudges in `coder-policy.ts`,
 reasoning-channel buried-tool recovery in `lib/coder-agent.ts`, scratchpad/todo
 tool wiring for the inline lead, per-round `assistant.turn_start/end`, and

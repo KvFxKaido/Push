@@ -1061,10 +1061,9 @@ export interface CoderAgentOptions<TCall, TCard extends ToolCard = ToolCard> {
   taskPreamble: string;
 
   /**
-   * Full initial loop transcript. Lead conversational turns use this to seed
-   * the kernel with managed chat history instead of collapsing history into a
-   * synthetic task preamble. Omitted keeps the task-shaped single-user-message
-   * startup used by delegated Coders and inline coding turns.
+   * Optional transcript for leads. The inline lead uses managed chat history
+   * across both conversational and coding turns. Without a transcript, the
+   * kernel starts from the task preamble and optional multipart content.
    */
   initialMessages?: CoderLoopMessage[];
 
@@ -1998,7 +1997,7 @@ export async function runCoderAgent<TCall, TCard extends ToolCard = ToolCard>(
           messages,
           systemPromptOverride: systemPrompt,
           hasSandbox: true,
-          // Conversational lead turns thread digest inputs so the stream's
+          // Inline lead turns thread digest inputs so the stream's
           // `toLLMMessages` runs the single context transform over the raw seed.
           // Undefined elsewhere (a single task message needs no digest).
           ...(sessionDigestRecords ? { sessionDigestRecords } : {}),

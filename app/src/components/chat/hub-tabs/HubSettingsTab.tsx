@@ -208,7 +208,7 @@ export function HubSettingsTab({
       icon: SETTINGS_SECTION_ICONS.ai,
       lines: [
         `New chats start on ${defaultProvider ? PROVIDER_LABELS[defaultProvider] : 'auto routing'}.`,
-        `${ai.lockedModel ? `This chat is currently locked to ${ai.lockedModel}.` : 'New chats inherit your saved defaults.'}`,
+        `${ai.lockedModel ? `This chat currently uses ${ai.lockedModel}.` : 'New chats inherit your saved defaults.'}`,
         `${ai.tavilyProvider.hasKey ? 'Tavily web search is ready.' : 'Web search will use fallback providers.'}`,
       ],
       onClick: () => setActiveView('ai'),

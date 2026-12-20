@@ -21,6 +21,8 @@
  */
 
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
+import { historyForModel } from '@/lib/chat-model-switch';
+import { getModelCapabilitySupport } from '@/lib/model-capabilities';
 import { resolveChatProviderSelection } from '@/lib/provider-selection';
 import { getActiveProvider, isProviderAvailable, type ActiveProvider } from '@/lib/orchestrator';
 import { setLastUsedProvider, type PreferredProvider } from '@/lib/providers';
@@ -192,6 +194,7 @@ export async function prepareSendContext(
   const buildStreamingAssistant = (branch: string | undefined): ChatMessage => ({
     id: createId(),
     role: 'assistant',
+    modelSource: { provider: lockedProviderForChat, model: resolvedModelForChat },
     content: '',
     timestamp: Date.now(),
     status: 'streaming',
@@ -352,7 +355,13 @@ export async function prepareSendContext(
   refs.abortControllerRef.current = new AbortController();
 
   return {
-    apiMessages: [...updatedWithUser],
+    apiMessages: historyForModel(
+      updatedWithUser,
+      lockedProviderForChat,
+      resolvedModelForChat,
+      getModelCapabilitySupport(lockedProviderForChat, resolvedModelForChat, 'visionInput') ===
+        'unsupported',
+    ),
     lockedProvider: lockedProviderForChat as ActiveProvider,
     resolvedModel: resolvedModelForChat ?? null,
     recoveryState: { diagnosisRetries: 0, recoveryAttempted: false },

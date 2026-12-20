@@ -48,7 +48,7 @@ export function ChatSurfaceRoute(props: ChatRouteProps) {
     lockedProvider,
     isProviderLocked,
     lockedModel,
-    isModelLocked,
+    modelSwitchBlocked,
     conversations,
     activeChatId,
     switchChat,
@@ -153,7 +153,7 @@ export function ChatSurfaceRoute(props: ChatRouteProps) {
     isProviderLocked,
     lockedProvider,
     lockedModel,
-    isModelLocked,
+    isModelLocked: Boolean(modelSwitchBlocked),
     markSnapshotActivity: snapshots.markSnapshotActivity,
   });
 

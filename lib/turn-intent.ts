@@ -68,6 +68,9 @@ export function classifyTurnIntent(text: string): TurnIntent {
     return 'conversational';
   }
   if (CODING_OBJECT.test(normalized)) return 'task';
-  if (normalized.endsWith('?')) return 'conversational';
+  // A reaction after the question mark should not activate task guards.
+  if (/\?[\s\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F\u200D]*$/u.test(normalized)) {
+    return 'conversational';
+  }
   return 'task';
 }

@@ -28,10 +28,10 @@ Startup loaders use the first existing file in this order: `PUSH.md` → `AGENTS
 ## Provider behavior
 
 - Settings stores default backend/model picks plus the active backend preference.
-- The current chat locks the Orchestrator provider/model on first send.
-- Delegated Coder/Explorer runtime runs inherit that chat-locked provider/model.
+- First send pins the chat model. Users can switch it between runs.
+- Delegated Coder/Explorer runtime runs inherit the chat selection.
 - Reviewer keeps its own sticky provider/model selection.
-- Auditor follows the chat lock when available, otherwise the active backend.
+- Auditor follows the chat selection when available, otherwise the active backend.
 
 ## Workflow rules
 

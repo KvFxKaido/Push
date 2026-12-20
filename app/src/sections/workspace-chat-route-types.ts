@@ -122,6 +122,7 @@ export interface ChatRouteConversationProps {
   isProviderLocked: boolean;
   lockedModel: string | null;
   isModelLocked: boolean;
+  modelSwitchBlocked?: boolean;
   conversations: Record<string, Conversation>;
   activeChatId: string | null;
   switchChat: (id: string) => void;

@@ -1,3 +1,4 @@
+import { getProviderDisplayName } from '@push/lib/provider-definition';
 import {
   memo,
   useMemo,
@@ -774,6 +775,12 @@ export const MessageBubble = memo(function MessageBubble({
         />
       </div>
       <div className="min-w-0 max-w-[85%]">
+        {message.modelSource && !message.isToolCall && !message.kind && hasContent && (
+          <div className="mb-1 truncate text-push-2xs text-push-fg-muted">
+            {getProviderDisplayName(message.modelSource.provider)}
+            {message.modelSource.model && ` · ${message.modelSource.model}`}
+          </div>
+        )}
         {hasThinking && (
           <ThinkingBlock
             thinking={message.thinking!}

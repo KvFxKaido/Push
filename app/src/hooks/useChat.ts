@@ -1,3 +1,5 @@
+import { toast } from 'sonner';
+import { CHAT_PROVIDER_UNAVAILABLE_MESSAGE } from '@/lib/composer-provider-controls';
 import { useState, useCallback, useRef, useMemo, useEffect } from 'react';
 import type {
   AgentStatus,
@@ -15,6 +17,7 @@ import type { ToolDispatchBinding } from '@/lib/local-daemon-sandbox-client';
 import { buildAgentEventsByChat, buildQueuedFollowUpsByChat } from '@/lib/chat-runtime-state';
 import {
   getActiveProvider,
+  isProviderAvailable,
   estimateContextTokens,
   getContextBudget,
   type ActiveProvider,
@@ -527,7 +530,19 @@ export function useChat(
   }, []);
 
   // --- Chat management ---
+  const { hostRun } = runHostAttach;
+  const modelSwitchBlocked = Boolean(
+    isStreaming ||
+      queuedFollowUpCount ||
+      pendingSteerCount ||
+      interruptedCheckpoint?.chatId === activeChatId ||
+      hostRun?.midFlight ||
+      hostRun?.pausedForApproval ||
+      hostRun?.busy ||
+      hasActiveBackgroundJob(activeConversation),
+  );
   const chatMgmt = useChatManagement({
+    modelSwitchBlocked,
     conversations,
     setConversations: updateConversations,
     setActiveChatId,
@@ -546,9 +561,6 @@ export function useChat(
   });
 
   // --- Background Coder jobs (PR #3b) ---
-  // Owns its own module per AGENTS.md §"new feature checklist #2" —
-  // this hook instantiates it here solely to thread the handle into
-  // `useAgentDelegation`. No logic lives in this file.
   const backgroundCoderJob = useBackgroundCoderJob({
     setConversations: updateConversations,
     conversationsRef,
@@ -600,6 +612,11 @@ export function useChat(
       const hasAttachments = Boolean(attachments && attachments.length > 0);
       if (!trimmedText && !hasAttachments) return;
       const targetChat = options?.chatId || activeChatIdRef.current;
+      const pin = targetChat ? conversationsRef.current[targetChat]?.provider : null;
+      if (pin && pin !== 'demo' && !isProviderAvailable(pin)) {
+        toast.error(CHAT_PROVIDER_UNAVAILABLE_MESSAGE);
+        return;
+      }
       const routeEvents: RunEventInput[] = [];
       // biome-ignore format: engine routing + eligibility live in resolveSendEngineTrigger (chat-send-background.ts); opts stay inline for the file line cap.
       const engineTrigger = resolveSendEngineTrigger({ repoRef, branchInfoRef, conversationsRef, chatId: targetChat, requestedProvider: options?.provider ?? null, messageText: trimmedText, hasAttachments, onRouteEvent: (event) => routeEvents.push(event) });
@@ -726,7 +743,7 @@ export function useChat(
       try {
         if (engineTrigger === 'inline-delegation') {
           // biome-ignore format: one-call lane dispatch; the lane module (chat-send-inline.ts) owns the logic.
-          const lane = await startInlineCoderTurn(loopCtx, { trimmedText, attachments, apiMessages, runId: runEngineStateRef.current.runId, agentsMdRef, instructionFilenameRef, getVerificationPolicyForChat });
+          const lane = await startInlineCoderTurn(loopCtx, { trimmedText, apiMessages, runId: runEngineStateRef.current.runId, agentsMdRef, instructionFilenameRef, getVerificationPolicyForChat });
           loopCompletedNormally = lane.completedNormally;
         } else {
           // Pre-turn LLM compaction (fails soft; sync heuristic backstops). Coordinator: chat-compaction.ts.
@@ -854,12 +871,6 @@ export function useChat(
   // Full Auto: auto-approve the Auditor's SAFE commit-review card (sibling hook).
   useFullAutoCommitApproval({ conversations, activeChatId, handleCardAction });
 
-  // UI branch transitions (fork: slice 2.1; switch: warm-switch doc) wrap the
-  // typed sandbox branch tools so the UI buttons and the model emit the same
-  // operations, then dispatch the BranchSwitchPayload through
-  // UI branch operations (fork / switch / merge) + the shared migration entry
-  // point. Extracted to a sibling hook so useChat stays under its line cap; see
-  // useBranchSwitchActions.ts.
   const { applyBranchSwitchFromUI, forkBranchFromUI, switchBranchFromUI, mergeBranchInUI } =
     useBranchSwitchActions({
       activeChatIdRef,
@@ -892,6 +903,7 @@ export function useChat(
     activeChatId,
     sortedChatIds,
     ...chatMgmt,
+    modelSwitchBlocked,
     regenerateLastResponse,
     editMessageAndResend,
 
