@@ -1255,6 +1255,10 @@ export async function createSilveryController(
       for (const key of Object.keys(state)) delete state[key];
       Object.assign(state, next);
       persisted = false;
+      // A resync still in flight belongs to the previous session; a switch via
+      // /resume re-attaches (which resyncs), but a new session has nothing to
+      // attach to, so retire it here.
+      transcriptResyncSequence += 1;
       if (daemon.connected) await daemon.rebindExistingSession();
       daemonMirror = createDaemonTranscriptMirror();
       daemonHiddenBefore = 0;

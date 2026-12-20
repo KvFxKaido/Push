@@ -128,4 +128,52 @@ describe('TUI /new', () => {
     assert.equal(initCalls.length, before, '/clear does not start a session');
     assert.match(statusText(controller), /session: sess_old_abc123/);
   });
+
+  it('ignores a transcript resync for the previous session that lands after /new', async () => {
+    let hooks;
+    let releaseSnapshot;
+    const pendingSnapshot = new Promise((resolve) => {
+      releaseSnapshot = resolve;
+    });
+    const { controller } = await makeController({
+      createDaemon: (receivedHooks) => {
+        hooks = receivedHooks;
+        return {
+          connected: true,
+          sessionId: 'sess_old_abc123',
+          attachToken: 'token-old',
+          client: {
+            connected: true,
+            request: async (type) =>
+              type === 'get_session_snapshot' ? pendingSnapshot : { payload: {} },
+          },
+          ensureConnected: async () => true,
+          ensureReady: async () => true,
+          ensureSession: async () => undefined,
+          rebindExistingSession: async () => false,
+          noteSeenSeq: () => undefined,
+          scheduleReconnect: () => undefined,
+          teardown: () => undefined,
+        };
+      },
+    });
+
+    // The old session's attach starts a fire-and-forget resync that has not answered yet.
+    hooks.onAttached({});
+    await controller.submit('/new');
+    releaseSnapshot({
+      payload: {
+        transcript: {
+          mirror: {
+            rows: [{ id: 'old-1', kind: 'message', role: 'user', text: 'old session secret' }],
+            liveText: '',
+            lastSeq: 5,
+          },
+        },
+      },
+    });
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+
+    assert.doesNotMatch(statusText(controller), /old session secret/);
+  });
 });
