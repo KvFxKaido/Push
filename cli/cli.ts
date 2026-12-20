@@ -24,7 +24,7 @@ import {
   WorktreeError,
   type WorktreeHandle,
 } from './worktree.js';
-import { getCuratedModels, DEFAULT_MODELS } from './model-catalog.js';
+import { DEFAULT_MODELS, getModelChoices, primeLiveModels } from './model-catalog.js';
 import { safeCitations, citationHost, sanitizeCitationText } from './citation-format.js';
 import type { AIProviderType, LlmMessage, UrlCitation } from '../lib/provider-contract.ts';
 import {
@@ -1122,7 +1122,7 @@ function makeAskUserFn(rl) {
 }
 
 async function handleModelCommand(arg, ctx, state, config) {
-  const models = getCuratedModels(ctx.providerConfig.id);
+  const models = getModelChoices(ctx.providerConfig.id);
 
   if (!arg) {
     // Show current model + numbered list
@@ -1220,6 +1220,7 @@ async function handleProviderCommand(arg, ctx, state, config) {
   // Update mutable context
   ctx.providerConfig = newConfig;
   ctx.apiKey = newApiKey;
+  void primeLiveModels(newConfig, newApiKey);
   state.provider = target.id;
   state.model = config[target.id]?.model || newConfig.defaultModel;
 
@@ -1239,6 +1240,7 @@ async function runInteractive(
 ) {
   // Mutable context — allows mid-session provider/model switching
   const ctx = { providerConfig, apiKey };
+  void primeLiveModels(providerConfig, apiKey);
   // Keep the raw user file for commands that persist changes, but consume the
   // resolved runtime view for policy. Otherwise an explicit list in the user
   // file would mask a higher-precedence PUSH_DISABLED_TOOLS / ALWAYS_ALLOW
@@ -1397,7 +1399,7 @@ async function runInteractive(
   const completer = createCompleter({
     ctx,
     skills: visibleSkills,
-    getCuratedModels,
+    getCuratedModels: (id) => [...getModelChoices(id)],
     getProviderList,
     workspaceRoot: state.cwd,
   });
@@ -1945,7 +1947,7 @@ async function runConfigInit(values, config) {
     let model = defaultModel;
 
     if (!values.model) {
-      const models = getCuratedModels(provider);
+      const models = getModelChoices(provider);
       if (models.length > 0) {
         process.stdout.write('\nModel:\n');
         for (let i = 0; i < models.length; i++) {

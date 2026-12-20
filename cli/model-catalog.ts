@@ -68,11 +68,9 @@ function workersAiCatalogUrl(chatUrl: string): string | null {
   if (url.hostname !== 'api.cloudflare.com' || !WORKERS_AI_CHAT_PATH.test(url.pathname))
     return null;
   url.pathname = url.pathname.replace(/\/ai\/v1\/chat\/completions\/?$/, '/ai/models/search');
-  url.search = new URLSearchParams({
-    task: 'Text Generation',
-    hide_experimental: 'true',
-    per_page: '1000',
-  }).toString();
+  url.searchParams.set('task', 'Text Generation');
+  url.searchParams.set('hide_experimental', 'true');
+  url.searchParams.set('per_page', '1000');
   return url.toString();
 }
 
@@ -185,4 +183,45 @@ export async function fetchModels(
   } finally {
     clearTimeout(timeout);
   }
+}
+
+// Providers whose curated list is a poor stand-in for what the account can run,
+// so the pickers show the live list once it has been fetched.
+const LIVE_MODEL_PROVIDERS = new Set(['cloudflare']);
+const liveModels = new Map<string, readonly string[]>();
+const pendingLiveModels = new Map<string, Promise<void>>();
+
+/** The models a picker offers: the fetched live list when there is one, else the curated list. */
+export function getModelChoices(providerId: string): readonly string[] {
+  return liveModels.get(providerId) ?? getCuratedModels(providerId);
+}
+
+/**
+ * Fetch and cache the live model list for a provider that uses one, once per
+ * process. Never rejects: on failure the pickers keep the curated list.
+ */
+export function primeLiveModels(
+  providerConfig: ProviderConfig,
+  apiKey: string | undefined,
+  options: FetchModelsOptions = {},
+): Promise<void> {
+  const providerId = providerConfig.id;
+  if (!LIVE_MODEL_PROVIDERS.has(providerId) || liveModels.has(providerId)) {
+    return Promise.resolve();
+  }
+  const pending = pendingLiveModels.get(providerId);
+  if (pending) return pending;
+  const run = fetchModels(providerConfig, apiKey, options)
+    .then((result) => {
+      if (result.source === 'live') liveModels.set(providerId, result.models);
+    })
+    .catch(() => {})
+    .finally(() => pendingLiveModels.delete(providerId));
+  pendingLiveModels.set(providerId, run);
+  return run;
+}
+
+export function resetLiveModelsForTests(): void {
+  liveModels.clear();
+  pendingLiveModels.clear();
 }

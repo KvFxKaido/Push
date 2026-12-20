@@ -17,8 +17,8 @@ import {
   reapplyProviderConfigToEnv,
   saveConfig,
 } from '../config-store.js';
-import { getCuratedModels } from '../model-catalog.js';
-import { getProviderList } from '../provider.js';
+import { getModelChoices, primeLiveModels } from '../model-catalog.js';
+import { getProviderList, PROVIDER_CONFIGS, resolveApiKey } from '../provider.js';
 import { appendAuditEvent } from '../pushd-audit-log.js';
 import { auditProvenance } from './audit-provenance.js';
 import { makeErrorResponse, makeResponse } from './envelopes.js';
@@ -203,9 +203,23 @@ async function handleSetDaemonRuntimeConfig(req: any, _emitEvent: any, context: 
  * key itself (mirrors `getProviderList`'s own posture).
  */
 async function handleListProviders(req: any) {
+  // A provider with a live list (Workers AI) is fetched once; later calls read the cache.
+  await Promise.all(
+    getProviderList()
+      .filter((p) => p.hasKey)
+      .map((p) => {
+        try {
+          return primeLiveModels(PROVIDER_CONFIGS[p.id], resolveApiKey(PROVIDER_CONFIGS[p.id]), {
+            timeoutMs: 5_000,
+          });
+        } catch {
+          return undefined;
+        }
+      }),
+  );
   const providers = getProviderList().map((p) => ({
     ...p,
-    models: getCuratedModels(p.id),
+    models: getModelChoices(p.id),
   }));
   return makeResponse(req.requestId, req.type, null, true, { providers });
 }

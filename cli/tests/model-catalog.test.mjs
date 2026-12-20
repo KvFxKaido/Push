@@ -224,6 +224,23 @@ describe('fetchModels', () => {
     });
   });
 
+  it('keeps query parameters on an overridden Workers AI endpoint', async () => {
+    let capturedUrl;
+    globalThis.fetch = async (url) => {
+      capturedUrl = new URL(String(url));
+      return { ok: true, status: 200, json: async () => ({ result: [] }) };
+    };
+    await fetchModels(
+      {
+        id: 'cloudflare',
+        url: 'https://api.cloudflare.com/client/v4/accounts/acct123/ai/v1/chat/completions?tenant=t1',
+      },
+      'cf-token',
+    );
+    assert.equal(capturedUrl.searchParams.get('tenant'), 't1');
+    assert.equal(capturedUrl.searchParams.get('task'), 'Text Generation');
+  });
+
   it('keeps the curated Workers AI list when the account id is missing', async () => {
     let called = false;
     globalThis.fetch = async () => {
