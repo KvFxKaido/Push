@@ -22,7 +22,7 @@ import {
 import { tryConnect } from '../daemon-client.js';
 import { DEFAULT_MAX_ROUNDS, runAssistantTurn, type EngineEvent } from '../engine.js';
 import { appendUserMessageWithFileReferences } from '../file-references.js';
-import { getCuratedModels } from '../model-catalog.js';
+import { getModelChoices, primeLiveModels } from '../model-catalog.js';
 import { isInternalEnvelope } from '../message-envelopes.js';
 import {
   applyProviderFlagOverrides,
@@ -398,6 +398,11 @@ export async function createSilveryController(
   if (options.cwd) state.cwd = cwd;
   const activeProvider = PROVIDER_CONFIGS[state.provider];
   if (!activeProvider) throw new Error(`Unknown provider in session: ${state.provider}`);
+  try {
+    void primeLiveModels(activeProvider, (deps.resolveKey ?? resolveApiKey)(activeProvider));
+  } catch {
+    // No key yet: the pickers keep the curated list.
+  }
   // `--url` / `--api-key` belong to the provider this session runs on, which
   // a resumed session can take from its saved state rather than config.
   if (options.url || options.apiKey) {
@@ -1179,12 +1184,14 @@ export async function createSilveryController(
       appendStatus(`Already on provider ${targetId}.`);
       return;
     }
+    let targetKey: string;
     try {
-      (deps.resolveKey ?? resolveApiKey)(targetConfig);
+      targetKey = (deps.resolveKey ?? resolveApiKey)(targetConfig);
     } catch {
       appendStatus(`Cannot switch to ${targetId}: no API key.`, true);
       return;
     }
+    void primeLiveModels(targetConfig, targetKey);
     const providerSlot = config[targetId] as { model?: string } | undefined;
     const targetModel = providerSlot?.model || targetConfig.defaultModel;
     if (daemon.connected && daemon.sessionId) {
@@ -1613,7 +1620,7 @@ export async function createSilveryController(
   }
 
   function buildModelPicker(): SilveryPicker {
-    const options: SilveryPickerOption[] = getCuratedModels(state.provider).map((name) => ({
+    const options: SilveryPickerOption[] = getModelChoices(state.provider).map((name) => ({
       id: name,
       label: name,
       current: name === state.model,
@@ -1726,7 +1733,7 @@ export async function createSilveryController(
       void openSessionPicker();
       return;
     }
-    if (kind === 'model' && getCuratedModels(state.provider).length === 0) {
+    if (kind === 'model' && getModelChoices(state.provider).length === 0) {
       appendStatus(`No curated models for ${state.provider}. Use /model <name>.`);
       return;
     }
@@ -1918,7 +1925,7 @@ export async function createSilveryController(
         openPicker('model');
         return true;
       }
-      const models = [...getCuratedModels(state.provider)];
+      const models = [...getModelChoices(state.provider)];
       let target = arg;
       if (/^\d+$/.test(arg)) {
         const num = Number.parseInt(arg, 10);

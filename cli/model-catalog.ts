@@ -14,6 +14,11 @@ import {
   ZEN_MODELS,
   type SharedProviderModelId,
 } from '../lib/provider-models.ts';
+import {
+  cloudflareSelectableModelIds,
+  type CloudflareCatalogEntry,
+} from '../lib/cloudflare-models.ts';
+import { ACCOUNT_PLACEHOLDER } from '../lib/provider-definition.ts';
 
 export { FIREWORKS_MODELS, OLLAMA_MODELS, OPENROUTER_MODELS, SAKANA_MODELS, ZEN_MODELS };
 
@@ -48,6 +53,27 @@ function deriveModelsUrl(chatUrl: string): string {
   return chatUrl.replace(/\/(?:chat\/completions|responses)\/?$/, '/models');
 }
 
+// Workers AI's OpenAI-compatible surface has no `/models` (it answers 405); the
+// account catalog lives at `/ai/models/search`, filtered here to text models.
+const WORKERS_AI_CHAT_PATH = /\/client\/v4\/accounts\/([^/{}]+)\/ai\/v1\/chat\/completions\/?$/;
+
+function workersAiCatalogUrl(chatUrl: string): string | null {
+  if (chatUrl.includes(ACCOUNT_PLACEHOLDER)) return null;
+  let url: URL;
+  try {
+    url = new URL(chatUrl);
+  } catch {
+    return null;
+  }
+  if (url.hostname !== 'api.cloudflare.com' || !WORKERS_AI_CHAT_PATH.test(url.pathname))
+    return null;
+  url.pathname = url.pathname.replace(/\/ai\/v1\/chat\/completions\/?$/, '/ai/models/search');
+  url.searchParams.set('task', 'Text Generation');
+  url.searchParams.set('hide_experimental', 'true');
+  url.searchParams.set('per_page', '1000');
+  return url.toString();
+}
+
 interface ProviderConfig {
   id: string;
   url: string;
@@ -72,6 +98,8 @@ interface ModelEntry {
 interface ModelsPayload {
   data?: ModelEntry[];
   models?: ModelEntry[];
+  /** Cloudflare API envelope (Workers AI `/ai/models/search`). */
+  result?: CloudflareCatalogEntry[];
 }
 
 /**
@@ -87,7 +115,11 @@ export async function fetchModels(
   const providerId = providerConfig.id;
   const curated = getCuratedModels(providerId) as string[];
 
-  const modelsUrl = deriveModelsUrl(providerConfig.url);
+  const workersAiUrl = providerId === 'cloudflare' ? workersAiCatalogUrl(providerConfig.url) : null;
+  if (providerId === 'cloudflare' && !workersAiUrl) {
+    return { models: curated, source: 'curated' };
+  }
+  const modelsUrl = workersAiUrl ?? deriveModelsUrl(providerConfig.url);
   // If URL didn't change (no /chat/completions to replace), skip live fetch
   if (modelsUrl === providerConfig.url) {
     return { models: curated, source: 'curated' };
@@ -112,7 +144,9 @@ export async function fetchModels(
     // OpenAI-compatible: { data: [{ id: "model-name" }, ...] }
     // Ollama native: { models: [{ name: "model-name" }, ...] }
     let ids: string[] = [];
-    if (Array.isArray(payload.data)) {
+    if (workersAiUrl) {
+      ids = Array.isArray(payload.result) ? cloudflareSelectableModelIds(payload.result) : [];
+    } else if (Array.isArray(payload.data)) {
       ids = payload.data.map((m: ModelEntry) => m.id || m.name || '').filter(Boolean);
     } else if (Array.isArray(payload.models)) {
       ids = payload.models.map((m: ModelEntry) => m.name || m.id || m.model || '').filter(Boolean);
@@ -149,4 +183,81 @@ export async function fetchModels(
   } finally {
     clearTimeout(timeout);
   }
+}
+
+// Providers whose curated list is a poor stand-in for what the account can run,
+// so the pickers show the live list once it has been fetched.
+const LIVE_MODEL_PROVIDERS = new Set(['cloudflare']);
+/** How long a failed live fetch is left alone before the next prime tries again. */
+export const LIVE_MODELS_RETRY_MS = 60_000;
+const liveModels = new Map<string, readonly string[]>();
+const pendingLiveModels = new Map<string, Promise<void>>();
+/** When each provider's last live fetch failed; cleared by a successful one. */
+const liveModelsFailedAt = new Map<string, number>();
+
+/** The models a picker offers: the fetched live list when there is one, else the curated list. */
+export function getModelChoices(providerId: string): readonly string[] {
+  return liveModels.get(providerId) ?? getCuratedModels(providerId);
+}
+
+interface PrimeLiveModelsOptions extends FetchModelsOptions {
+  /** Clock override for tests. */
+  now?: number;
+}
+
+/**
+ * Fetch and cache the live model list for a provider that uses one, once per
+ * process. Never rejects: on failure the pickers keep the curated list, and the
+ * next attempt waits `LIVE_MODELS_RETRY_MS` so a caller that awaits this (the
+ * daemon's `list_providers`) is not held up by an unreachable catalog each time.
+ */
+export function primeLiveModels(
+  providerConfig: ProviderConfig,
+  apiKey: string | undefined,
+  options: PrimeLiveModelsOptions = {},
+): Promise<void> {
+  const providerId = providerConfig.id;
+  if (!LIVE_MODEL_PROVIDERS.has(providerId) || liveModels.has(providerId)) {
+    return Promise.resolve();
+  }
+  const pending = pendingLiveModels.get(providerId);
+  if (pending) return pending;
+  const now = options.now ?? Date.now();
+  const failedAt = liveModelsFailedAt.get(providerId);
+  if (failedAt !== undefined && now - failedAt < LIVE_MODELS_RETRY_MS) {
+    return Promise.resolve();
+  }
+  const noteFailure = (error: string) => {
+    liveModelsFailedAt.set(providerId, now);
+    // stderr: CLI stdout is reserved for user output and --json payloads.
+    console.error(
+      JSON.stringify({
+        level: 'warn',
+        event: 'live_models_fetch_failed',
+        provider: providerId,
+        error,
+        retryAfterMs: LIVE_MODELS_RETRY_MS,
+      }),
+    );
+  };
+  const run = fetchModels(providerConfig, apiKey, { timeoutMs: options.timeoutMs })
+    .then((result) => {
+      if (result.source === 'live') {
+        liveModels.set(providerId, result.models);
+        liveModelsFailedAt.delete(providerId);
+      } else if (result.error) {
+        // No error means nothing was asked (no account id): not a failure.
+        noteFailure(result.error);
+      }
+    })
+    .catch((err: unknown) => noteFailure(err instanceof Error ? err.message : String(err)))
+    .finally(() => pendingLiveModels.delete(providerId));
+  pendingLiveModels.set(providerId, run);
+  return run;
+}
+
+export function resetLiveModelsForTests(): void {
+  liveModels.clear();
+  pendingLiveModels.clear();
+  liveModelsFailedAt.clear();
 }

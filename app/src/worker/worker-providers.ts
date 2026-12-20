@@ -56,6 +56,11 @@ import type {
   ToolFunctionSchema,
 } from '@push/lib/provider-contract';
 import { PROVIDER_DEFINITIONS, type RealProviderId } from '@push/lib/provider-definition';
+import {
+  cloudflareModelHasFunctionCalling,
+  isCloudflareModelRetired,
+  isCloudflareTextGenerationModel,
+} from '@push/lib/cloudflare-models';
 import { parseNativeToolCallArgs } from '@push/lib/openai-sse-pump';
 import { normalizeReasoning } from '@push/lib/reasoning-tokens';
 import { KNOWN_TOOL_NAMES } from '@push/lib/tool-call-diagnosis';
@@ -63,12 +68,6 @@ import { KNOWN_TOOL_NAMES } from '@push/lib/tool-call-diagnosis';
 
 const CLOUDFLARE_WORKERS_AI_NOT_CONFIGURED_ERROR =
   'Cloudflare Workers AI is not configured on this Worker. Add an `ai` binding in `wrangler.jsonc` and redeploy.';
-
-function isCloudflareTextGenerationModel(model: AiModelsSearchObject): boolean {
-  const taskId = model.task?.id?.toLowerCase() ?? '';
-  const taskName = model.task?.name?.toLowerCase() ?? '';
-  return taskId.includes('text-generation') || taskName.includes('text generation');
-}
 
 /**
  * One entry of the Cloudflare model catalog surfaced to clients. The catalog
@@ -84,30 +83,6 @@ export interface CloudflareCatalogModel {
   id: string;
   /** Whether the model card advertises the `function_calling` property. */
   functionCalling: boolean;
-}
-
-/** Read a single `property_id`'s value from a model's `properties` array. */
-function readCloudflareModelProperty(
-  model: AiModelsSearchObject,
-  propertyId: string,
-): string | undefined {
-  const props = (model as { properties?: Array<{ property_id?: string; value?: string }> })
-    .properties;
-  if (!Array.isArray(props)) return undefined;
-  for (const prop of props) {
-    if (prop?.property_id === propertyId) return prop.value;
-  }
-  return undefined;
-}
-
-/**
- * Whether the catalog flags the model with the `function_calling` property.
- * Workers AI reports the value as a string (`"true"`); accept the common
- * truthy spellings defensively rather than pinning one serialization.
- */
-function cloudflareModelHasFunctionCalling(model: AiModelsSearchObject): boolean {
-  const raw = readCloudflareModelProperty(model, 'function_calling')?.trim().toLowerCase();
-  return raw === 'true' || raw === '1' || raw === 'yes';
 }
 
 // Cloudflare Workers AI PushStream implementation.
@@ -628,6 +603,7 @@ export async function handleCloudflareModels(request: Request, env: Env): Promis
     // the picker doesn't have to name-match Kimi/GLM to infer tool support.
     const catalog: CloudflareCatalogModel[] = models
       .filter(isCloudflareTextGenerationModel)
+      .filter((model) => !isCloudflareModelRetired(model))
       .filter(
         (model): model is AiModelsSearchObject & { name: string } =>
           typeof model.name === 'string' && model.name.trim().length > 0,

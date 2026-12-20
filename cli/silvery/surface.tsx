@@ -27,7 +27,7 @@ import { getTranscriptRoleLabel } from '../../lib/role-display.js';
 import { formatToolTitle } from '../../lib/tool-display.js';
 import { resolveContextWindow } from '../../lib/context-budget.js';
 import { formatToolCard } from '../tool-card-format.js';
-import { getCuratedModels } from '../model-catalog.js';
+import { getModelChoices } from '../model-catalog.js';
 import { getProviderList } from '../provider.js';
 import { createTabCompleter, type CompletionState } from '../tui-completer.js';
 import { createComposerHistoryNav } from '../tui-composer-history.js';
@@ -1936,7 +1936,7 @@ export function PushSurface({
       createTabCompleter({
         ctx: { providerConfig: { id: snapshot.provider } },
         skills: new Map(),
-        getCuratedModels: (providerId) => [...getCuratedModels(providerId)],
+        getCuratedModels: (providerId) => [...getModelChoices(providerId)],
         getProviderList,
         workspaceRoot: snapshot.cwd,
       }),

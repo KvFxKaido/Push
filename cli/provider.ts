@@ -9,6 +9,7 @@ import type {
   UrlCitation,
 } from '../lib/provider-contract.ts';
 import {
+  ACCOUNT_PLACEHOLDER,
   getCliProviderDefinitions,
   type ProviderDefinition,
   type ProviderStreamShape,
@@ -322,9 +323,6 @@ function resolveEffectiveProviderConfig(config: ProviderConfig): ProviderConfig 
   }
   return openRouterLegacyChatConfig(config);
 }
-
-/** Stands for the account id in a per-account `defaultUrl` until one is set. */
-export const ACCOUNT_PLACEHOLDER = '{account}';
 
 function buildProviderConfig(def: ProviderDefinition): ProviderConfig {
   const cli = def.cli;
