@@ -188,22 +188,33 @@ export async function fetchModels(
 // Providers whose curated list is a poor stand-in for what the account can run,
 // so the pickers show the live list once it has been fetched.
 const LIVE_MODEL_PROVIDERS = new Set(['cloudflare']);
+/** How long a failed live fetch is left alone before the next prime tries again. */
+export const LIVE_MODELS_RETRY_MS = 60_000;
 const liveModels = new Map<string, readonly string[]>();
 const pendingLiveModels = new Map<string, Promise<void>>();
+/** When each provider's last live fetch failed; cleared by a successful one. */
+const liveModelsFailedAt = new Map<string, number>();
 
 /** The models a picker offers: the fetched live list when there is one, else the curated list. */
 export function getModelChoices(providerId: string): readonly string[] {
   return liveModels.get(providerId) ?? getCuratedModels(providerId);
 }
 
+interface PrimeLiveModelsOptions extends FetchModelsOptions {
+  /** Clock override for tests. */
+  now?: number;
+}
+
 /**
  * Fetch and cache the live model list for a provider that uses one, once per
- * process. Never rejects: on failure the pickers keep the curated list.
+ * process. Never rejects: on failure the pickers keep the curated list, and the
+ * next attempt waits `LIVE_MODELS_RETRY_MS` so a caller that awaits this (the
+ * daemon's `list_providers`) is not held up by an unreachable catalog each time.
  */
 export function primeLiveModels(
   providerConfig: ProviderConfig,
   apiKey: string | undefined,
-  options: FetchModelsOptions = {},
+  options: PrimeLiveModelsOptions = {},
 ): Promise<void> {
   const providerId = providerConfig.id;
   if (!LIVE_MODEL_PROVIDERS.has(providerId) || liveModels.has(providerId)) {
@@ -211,11 +222,35 @@ export function primeLiveModels(
   }
   const pending = pendingLiveModels.get(providerId);
   if (pending) return pending;
-  const run = fetchModels(providerConfig, apiKey, options)
+  const now = options.now ?? Date.now();
+  const failedAt = liveModelsFailedAt.get(providerId);
+  if (failedAt !== undefined && now - failedAt < LIVE_MODELS_RETRY_MS) {
+    return Promise.resolve();
+  }
+  const noteFailure = (error: string) => {
+    liveModelsFailedAt.set(providerId, now);
+    // stderr: CLI stdout is reserved for user output and --json payloads.
+    console.error(
+      JSON.stringify({
+        level: 'warn',
+        event: 'live_models_fetch_failed',
+        provider: providerId,
+        error,
+        retryAfterMs: LIVE_MODELS_RETRY_MS,
+      }),
+    );
+  };
+  const run = fetchModels(providerConfig, apiKey, { timeoutMs: options.timeoutMs })
     .then((result) => {
-      if (result.source === 'live') liveModels.set(providerId, result.models);
+      if (result.source === 'live') {
+        liveModels.set(providerId, result.models);
+        liveModelsFailedAt.delete(providerId);
+      } else if (result.error) {
+        // No error means nothing was asked (no account id): not a failure.
+        noteFailure(result.error);
+      }
     })
-    .catch(() => {})
+    .catch((err: unknown) => noteFailure(err instanceof Error ? err.message : String(err)))
     .finally(() => pendingLiveModels.delete(providerId));
   pendingLiveModels.set(providerId, run);
   return run;
@@ -224,4 +259,5 @@ export function primeLiveModels(
 export function resetLiveModelsForTests(): void {
   liveModels.clear();
   pendingLiveModels.clear();
+  liveModelsFailedAt.clear();
 }

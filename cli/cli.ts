@@ -1121,7 +1121,7 @@ function makeAskUserFn(rl) {
   };
 }
 
-async function handleModelCommand(arg, ctx, state, config) {
+export async function handleModelCommand(arg, ctx, state, config) {
   const models = getModelChoices(ctx.providerConfig.id);
 
   if (!arg) {
