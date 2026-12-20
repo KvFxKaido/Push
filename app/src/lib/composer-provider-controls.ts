@@ -3,6 +3,8 @@ import type { PreferredProvider } from '@/lib/providers';
 import type { AIProviderType } from '@/types';
 
 export const MODEL_LOCKED_MESSAGE = 'Finish or stop the current run to switch models.';
+export const CHAT_PROVIDER_UNAVAILABLE_MESSAGE =
+  'Chat provider unavailable. Reconnect it or switch models before sending.';
 
 interface ComposerModelControlBase {
   provider: PreferredProvider;

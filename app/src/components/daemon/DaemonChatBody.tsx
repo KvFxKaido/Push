@@ -456,11 +456,10 @@ export function DaemonChatBody({
     queuedFollowUpCount,
     pendingSteerCount,
     // Slice 1.d polish: once the active chat has sent its first
-    // message, useChat locks the conversation to its original
-    // provider. The picker reads these to render the locked
-    // provider/model. The daemon pickers surface the locked values;
-    // switching starts a fresh daemon chat so the existing transcript
-    // does not lie about what routed its earlier turns.
+    // message, useChat pins the conversation's provider/model. These
+    // feed the local composer controller. The picker ChatInput renders
+    // here is built from the daemon session's own catalog instead
+    // (`daemonProviderControls` below).
     lockedProvider,
     isProviderLocked,
     lockedModel,

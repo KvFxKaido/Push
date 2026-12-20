@@ -1,4 +1,5 @@
 import { toast } from 'sonner';
+import { CHAT_PROVIDER_UNAVAILABLE_MESSAGE } from '@/lib/composer-provider-controls';
 import { useState, useCallback, useRef, useMemo, useEffect } from 'react';
 import type {
   AgentStatus,
@@ -613,7 +614,7 @@ export function useChat(
       const targetChat = options?.chatId || activeChatIdRef.current;
       const pin = targetChat ? conversationsRef.current[targetChat]?.provider : null;
       if (pin && pin !== 'demo' && !isProviderAvailable(pin)) {
-        toast.error('Chat provider unavailable. Reconnect it or switch models before sending.');
+        toast.error(CHAT_PROVIDER_UNAVAILABLE_MESSAGE);
         return;
       }
       const routeEvents: RunEventInput[] = [];

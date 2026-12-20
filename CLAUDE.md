@@ -79,7 +79,7 @@ The five internal roles — **Orchestrator**, **Explorer**, **Coder**, **Reviewe
 
 Roles are locked internally and models are replaceable. Presentation is phase-first: Explorer/Coder normally render as "Exploring" / "Editing", Orchestrator source attribution renders as "Assistant", and Reviewer/Auditor keep names where independent attribution is useful. Do not hand-spell user-facing role labels; use `lib/role-display.ts`.
 
-**Provider routing.** Settings holds defaults + the active backend pick. The current chat **locks** the Orchestrator provider/model on first send; delegated Coder and Explorer runs **inherit** that lock. Reviewer keeps its own sticky selection. Auditor follows the chat lock when present, else the active backend.
+**Provider routing.** Settings holds defaults + the active backend pick. First send **pins** the Orchestrator provider/model for the chat; users can switch it between runs. Delegated Coder and Explorer runs **inherit** the chat selection. Reviewer keeps its own sticky selection. Auditor follows the chat selection when present, else the active backend.
 
 ### Repo / session / branch model
 

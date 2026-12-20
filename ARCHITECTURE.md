@@ -40,7 +40,7 @@ The runtime role contract is not the user-facing vocabulary. Human-readable labe
 ### Provider Routing
 
 - Settings stores default backend/model picks plus the active backend preference.
-- First send pins the chat model. Users can switch it between runs. The web composer updates the same conversation without changing Settings. Replies retain their origin. Requests to a different provider or model use the text of prior tool exchanges and omit native tool IDs and provider-specific reasoning data.
+- First send pins the chat model. Users can switch it between runs. The web composer updates the same conversation without changing Settings. Replies retain their origin. After a switch, requests to the new provider or model use the text of prior tool exchanges and omit native tool IDs and provider-specific reasoning data. Round-scoped stream failover is separate: it stays within one wire shape and sends the prepared history unchanged.
 - Delegated Coder and Explorer runs inherit the chat selection.
 - Reviewer keeps its own sticky provider/model selection.
 - Auditor follows the chat selection when available, otherwise the active backend.

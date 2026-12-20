@@ -23,6 +23,7 @@ import type { AIProviderType, AttachmentData, ChatSendOptions } from '@/types';
 import type { PreferredProvider } from '@/lib/providers';
 import { safeStorageGet, safeStorageRemove, safeStorageSet } from '@/lib/safe-storage';
 import {
+  CHAT_PROVIDER_UNAVAILABLE_MESSAGE,
   MODEL_LOCKED_MESSAGE,
   type ComposerPickerModelControl,
   type ComposerProviderControls,
@@ -488,7 +489,7 @@ export function ChatInput({
   const handleSend = (streamingBehavior?: ChatSendOptions['streamingBehavior']) => {
     if (!canSend && !canStreamWithDraft) return;
     if (isDisplayedProviderLocked && !selectedBackendValue) {
-      toast.error('Chat provider unavailable. Reconnect it or switch models before sending.');
+      toast.error(CHAT_PROVIDER_UNAVAILABLE_MESSAGE);
       return;
     }
 

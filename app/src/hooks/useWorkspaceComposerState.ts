@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import type { ModelCatalog } from '@/hooks/useModelCatalog';
 import { useSetting } from '@/hooks/useSetting';
 import {
@@ -348,7 +349,12 @@ export function useWorkspaceComposerState({
             : value.trim();
 
       if (activeChatId && activeConversation?.provider) {
-        if (!setChatModel || !model) return;
+        if (!setChatModel) return;
+        if (!model) {
+          // A pinned chat needs a concrete model. Say so instead of ignoring the pick.
+          toast.error(`No model is set for ${provider}. Choose one in Settings, then switch.`);
+          return;
+        }
         setChatModel(activeChatId, provider, model);
       } else {
         const id = activeChatId || createNewChat();

@@ -4,15 +4,18 @@ import { makeDaemonModelCatalogStub } from '@/test-utils/model-catalog-test-stub
 import type { ModelCatalog } from './useModelCatalog';
 import { useWorkspaceComposerState } from './useWorkspaceComposerState';
 
+const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }));
+vi.mock('sonner', () => ({ toast: { error: toastError } }));
+
 vi.mock('@/hooks/useSetting', () => ({
   useSetting: (_key: string, initial: unknown) => [initial, vi.fn()],
 }));
 
-function mountComposer(modelSwitchBlocked: boolean) {
+function mountComposer(modelSwitchBlocked: boolean, openRouterModel = 'another') {
   const createNewChat = vi.fn(() => 'new');
   const setChatModel = vi.fn();
   const catalog = makeDaemonModelCatalogStub({ cloudflareModel: 'default' });
-  catalog.openRouter.model = 'another';
+  catalog.openRouter.model = openRouterModel;
   let composer!: ReturnType<typeof useWorkspaceComposerState>;
   function Probe() {
     composer = useWorkspaceComposerState({
@@ -53,6 +56,14 @@ describe('workspace model picker', () => {
     expect(createNewChat).not.toHaveBeenCalled();
     expect(catalog.setActiveBackend).not.toHaveBeenCalled();
     expect(catalog.cloudflare.setModel).not.toHaveBeenCalled();
+  });
+
+  it('says why a backend switch did nothing when that provider has no model', () => {
+    toastError.mockClear();
+    const { composer, setChatModel } = mountComposer(false, '');
+    composer.handleSelectBackend('openrouter');
+    expect(setChatModel).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledWith(expect.stringContaining('openrouter'));
   });
 
   it('rejects both actions while the run owns the conversation', () => {
