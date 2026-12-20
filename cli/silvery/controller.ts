@@ -1230,6 +1230,52 @@ export async function createSilveryController(
     notify();
   }
 
+  /**
+   * `/new`: a fresh session with the same provider, model and cwd, as in the
+   * REPL. The new session is lazy (persisted on its first message). A daemon
+   * binding is dropped so the next prompt starts a daemon session for it;
+   * rebinding an unpersisted session has nothing to attach to, so it returns
+   * false here by design.
+   */
+  async function startNewSession(): Promise<void> {
+    if (running) {
+      appendStatus('Finish or cancel the turn before starting a new session.', true);
+      return;
+    }
+    const previousId = state.sessionId;
+    try {
+      if (persisted && !daemonStateStale) await (deps.saveState ?? saveSessionState)(state);
+      const next = await (deps.initSession ?? initCliSession)(
+        null,
+        state.provider,
+        state.model,
+        state.cwd,
+        'tui',
+      );
+      for (const key of Object.keys(state)) delete state[key];
+      Object.assign(state, next);
+      persisted = false;
+      if (daemon.connected) await daemon.rebindExistingSession();
+      daemonMirror = createDaemonTranscriptMirror();
+      daemonHiddenBefore = 0;
+      daemonStateStale = false;
+      activityRows = [];
+      liveText = '';
+      reasoningModalOpen = false;
+      reasoningBuffer = '';
+      lastReasoning = '';
+      reasoningStreaming = false;
+      hiddenBefore = 0;
+      appendStatus(`Started new session ${state.sessionId} (from ${previousId}).`);
+      notify();
+    } catch (cause) {
+      appendStatus(
+        `New session failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+        true,
+      );
+    }
+  }
+
   /** Shared session switch used by `/resume <id>` and the resume picker. */
   async function applySessionSwitch(targetId: string): Promise<void> {
     if (targetId === state.sessionId) {
@@ -1799,7 +1845,8 @@ export async function createSilveryController(
       appendStatus(
         [
           'Commands:',
-          '  /clear | /new          Hide the current transcript display',
+          '  /clear                 Hide the current transcript display',
+          '  /new                   Start a new session (same provider/model/cwd)',
           '  /session               Show the active session id',
           '  /session rename <name> Rename the session (--clear to unset)',
           '  /provider [name|#]     Open the provider picker or switch directly',
@@ -1848,7 +1895,12 @@ export async function createSilveryController(
       return true;
     }
 
-    if (command === 'clear' || command === 'new') {
+    if (command === 'new') {
+      await startNewSession();
+      return true;
+    }
+
+    if (command === 'clear') {
       if (daemonStateStale) {
         daemonHiddenBefore = daemonMirror.rows.length;
         daemonMirror.liveText = '';
