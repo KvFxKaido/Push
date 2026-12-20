@@ -11,7 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PROVIDER_DEFINITIONS } from '@push/lib/provider-definition';
 import { GEMINI_MISSING_THOUGHT_SIGNATURE_PLACEHOLDER } from '@push/lib/gemini-thought-signature';
-import { ZAI_MODELS } from '@push/lib/provider-models';
+import { ZAI_MODELS, ZEN_FREE_TIER_MESSAGE } from '@push/lib/provider-models';
 import { KIMI_MODELS } from '@push/lib/provider-models';
 import { ZEN_GO_MODELS } from '../lib/zen-go';
 import {
@@ -393,6 +393,37 @@ describe('handleZenChat', () => {
     expect(response.status).toBe(429);
     const body = await response.json();
     expect(body.code).toBe('UPSTREAM_QUOTA_OR_RATE_LIMIT');
+  });
+});
+
+describe('handleZenChat — free-tier models', () => {
+  function zenRequest(model: string): Request {
+    return new Request('https://push.example.test/api/zen/chat', {
+      method: 'POST',
+      headers: { Origin: 'https://push.example.test', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages: [{ role: 'user', content: 'hello' }] }),
+    });
+  }
+
+  it.each(['big-pickle', 'glm-5.3-flash-free'])(
+    'refuses %j with a reason and never calls upstream',
+    async (model) => {
+      const upstream = vi.fn(async () => new Response('{}', { status: 200 }));
+      vi.stubGlobal('fetch', upstream);
+      const response = await handleZenChat(zenRequest(model), makeEnv({ ZEN_API_KEY: 'zen-key' }));
+      expect(response.status).toBe(400);
+      const body = await response.json();
+      expect(body.error).toBe(ZEN_FREE_TIER_MESSAGE);
+      expect(body.code).toBe('ZEN_FREE_TIER_UNSUPPORTED');
+      expect(upstream).not.toHaveBeenCalled();
+    },
+  );
+
+  it('still forwards a paid model', async () => {
+    const upstream = vi.fn(async () => new Response('{}', { status: 401 }));
+    vi.stubGlobal('fetch', upstream);
+    await handleZenChat(zenRequest('deepseek-v4-pro'), makeEnv({ ZEN_API_KEY: 'zen-key' }));
+    expect(upstream).toHaveBeenCalledTimes(1);
   });
 });
 
