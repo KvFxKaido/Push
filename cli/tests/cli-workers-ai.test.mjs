@@ -19,7 +19,7 @@ const ENV_KEYS = [
   'PUSH_CLOUDFLARE_MODEL',
 ];
 const CHAT_SSE = `data: ${JSON.stringify({ choices: [{ delta: { content: 'ok' } }] })}\n\ndata: [DONE]\n\n`;
-const MODEL = '@cf/qwen/qwen3-30b-a3b-fp8';
+const MODEL = '@cf/zai-org/glm-5.3';
 
 let saved;
 let originalFetch;

@@ -410,7 +410,7 @@ Config resolves in order: CLI flags > env vars > config file > defaults.
 | `PUSH_CLOUDFLARE_URL` | Cloudflare Workers AI OpenAI-compatible endpoint; `{account}` is filled from the account id below (default: `https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1/chat/completions`) |
 | `PUSH_CLOUDFLARE_API_TOKEN` | Cloudflare API token with Workers AI permission (also accepted as `CLOUDFLARE_API_TOKEN`) |
 | `PUSH_CLOUDFLARE_ACCOUNT_ID` | Cloudflare account id for Workers AI (also accepted as `CLOUDFLARE_ACCOUNT_ID`, then `CF_AI_GATEWAY_ACCOUNT_ID`) |
-| `PUSH_CLOUDFLARE_MODEL` | Cloudflare Workers AI model (default: `@cf/qwen/qwen3-30b-a3b-fp8`) |
+| `PUSH_CLOUDFLARE_MODEL` | Cloudflare Workers AI model (default: `@cf/zai-org/glm-5.3`) |
 | `PUSH_PROVIDER_FAILOVER` | `1`/`true` to opt into round-scoped provider failover. The CLI retries the locked provider first, then may rescue the current round on another configured provider with the same wire shape. Default: off. |
 | `PUSH_TAVILY_API_KEY` | Optional Tavily key for premium web search (`web_search`) |
 | `PUSH_WEB_SEARCH_BACKEND` | Web search backend: `auto` (default), `tavily`, `ollama`, `duckduckgo` |
@@ -455,7 +455,7 @@ The CLI ships thirteen providers. Five (`ollama`, `kimi`, `zai`, `huggingface`, 
 | `openai` | `gpt-5.4` | Yes |
 | `xai` | `grok-4.5` | Yes |
 | `anthropic` | `claude-sonnet-4-6` | Yes |
-| `cloudflare` | `@cf/qwen/qwen3-30b-a3b-fp8` | Yes |
+| `cloudflare` | `@cf/zai-org/glm-5.3` | Yes |
 | `google` | `gemini-3.5-flash` | Yes |
 
 Removed providers (`mistral`, `minimax`, `azure`, `bedrock`, `vertex`, `kilocode`, `nvidia`) are gracefully redirected to `openrouter` with a warning.
