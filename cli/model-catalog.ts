@@ -15,6 +15,7 @@ import {
   type SharedProviderModelId,
 } from '../lib/provider-models.ts';
 import {
+  cloudflareModelHasFunctionCalling,
   cloudflareSelectableModelIds,
   type CloudflareCatalogEntry,
 } from '../lib/cloudflare-models.ts';
@@ -87,6 +88,8 @@ interface FetchModelsResult {
   models: string[];
   source: 'live' | 'curated';
   error?: string;
+  /** Models the live catalog says support native tool calls, when it says (Workers AI). */
+  toolCalling?: string[];
 }
 
 interface ModelEntry {
@@ -144,8 +147,11 @@ export async function fetchModels(
     // OpenAI-compatible: { data: [{ id: "model-name" }, ...] }
     // Ollama native: { models: [{ name: "model-name" }, ...] }
     let ids: string[] = [];
+    let toolCalling: string[] | undefined;
     if (workersAiUrl) {
-      ids = Array.isArray(payload.result) ? cloudflareSelectableModelIds(payload.result) : [];
+      const catalog = Array.isArray(payload.result) ? payload.result : [];
+      ids = cloudflareSelectableModelIds(catalog);
+      toolCalling = cloudflareSelectableModelIds(catalog.filter(cloudflareModelHasFunctionCalling));
     } else if (Array.isArray(payload.data)) {
       ids = payload.data.map((m: ModelEntry) => m.id || m.name || '').filter(Boolean);
     } else if (Array.isArray(payload.models)) {
@@ -173,7 +179,9 @@ export async function fetchModels(
       ...extra.filter((id: string) => !orderedCurated.includes(id)),
     ];
 
-    return { models: merged, source: 'live' };
+    return toolCalling
+      ? { models: merged, source: 'live', toolCalling }
+      : { models: merged, source: 'live' };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     if (err instanceof Error && err.name === 'AbortError') {
@@ -191,6 +199,7 @@ const LIVE_MODEL_PROVIDERS = new Set(['cloudflare']);
 /** How long a failed live fetch is left alone before the next prime tries again. */
 export const LIVE_MODELS_RETRY_MS = 60_000;
 const liveModels = new Map<string, readonly string[]>();
+const liveToolCalling = new Map<string, ReadonlySet<string>>();
 const pendingLiveModels = new Map<string, Promise<void>>();
 /** When each provider's last live fetch failed; cleared by a successful one. */
 const liveModelsFailedAt = new Map<string, number>();
@@ -244,6 +253,7 @@ export function primeLiveModels(
     .then((result) => {
       if (result.source === 'live') {
         liveModels.set(providerId, result.models);
+        if (result.toolCalling) liveToolCalling.set(providerId, new Set(result.toolCalling));
         liveModelsFailedAt.delete(providerId);
       } else if (result.error) {
         // No error means nothing was asked (no account id): not a failure.
@@ -256,8 +266,14 @@ export function primeLiveModels(
   return run;
 }
 
+/** Models the fetched live catalog marks as supporting native tool calls, if it has been fetched. */
+export function getLiveToolCallingModels(providerId: string): ReadonlySet<string> | undefined {
+  return liveToolCalling.get(providerId);
+}
+
 export function resetLiveModelsForTests(): void {
   liveModels.clear();
+  liveToolCalling.clear();
   pendingLiveModels.clear();
   liveModelsFailedAt.clear();
 }

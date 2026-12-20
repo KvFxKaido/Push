@@ -4556,6 +4556,8 @@ export async function main() {
       // don't mask argument or environment errors.
       applyFlagsTo(provider);
       const apiKey = resolveApiKey(providerConfig);
+      // Workers AI's native tool calling is decided from its live catalog.
+      await primeLiveModels(providerConfig, apiKey, { timeoutMs: 5_000 });
       const allowExec =
         values['allow-exec'] || values.allowExec || process.env.PUSH_ALLOW_EXEC === 'true';
       const headlessSafePatterns = Array.isArray(runtimeConfig.safeExecPatterns)

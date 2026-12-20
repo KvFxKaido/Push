@@ -4,9 +4,11 @@
 import { strict as assert } from 'node:assert';
 import process from 'node:process';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { cliProviderModelSupportsNativeToolCalling } from '../native-tool-gate.ts';
 import {
   LIVE_MODELS_RETRY_MS,
   getCuratedModels,
+  getLiveToolCallingModels,
   getModelChoices,
   primeLiveModels,
   resetLiveModelsForTests,
@@ -219,5 +221,33 @@ describe('Workers AI live model list', () => {
     const cloudflare = res.payload.providers.find((p) => p.id === 'cloudflare');
     assert.deepEqual(cloudflare.models, [...getCuratedModels('cloudflare')]);
     assert.equal(fetches, 1);
+  });
+
+  it('sends native tools only to models the catalog marks with function_calling', async () => {
+    const DEEPSEEK = '@cf/deepseek-ai/deepseek-v4.1-flash-1214';
+    const PLAIN = '@cf/qwen/qwen2.5-coder-32b-instruct';
+    // Until the catalog arrives, Workers AI stays a known denial (no name-based guess).
+    assert.equal(cliProviderModelSupportsNativeToolCalling('cloudflare', DEEPSEEK), false);
+
+    globalThis.fetch = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        success: true,
+        result: [
+          {
+            name: DEEPSEEK,
+            task: TEXT,
+            properties: [{ property_id: 'function_calling', value: 'true' }],
+          },
+          { name: PLAIN, task: TEXT },
+        ],
+      }),
+    });
+    await primeLiveModels(PROVIDER_CONFIGS.cloudflare, 'cf-token');
+
+    assert.deepEqual([...getLiveToolCallingModels('cloudflare')], [DEEPSEEK]);
+    assert.equal(cliProviderModelSupportsNativeToolCalling('cloudflare', DEEPSEEK), true);
+    assert.equal(cliProviderModelSupportsNativeToolCalling('cloudflare', PLAIN), false);
   });
 });

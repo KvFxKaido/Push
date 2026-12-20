@@ -194,7 +194,11 @@ describe('fetchModels', () => {
         json: async () => ({
           success: true,
           result: [
-            { name: '@cf/zz/new-model', task: text },
+            {
+              name: '@cf/zz/new-model',
+              task: text,
+              properties: [{ property_id: 'function_calling', value: 'true' }],
+            },
             { name: DEFAULT_MODELS.cloudflare, task: text },
             { name: '@cf/openai/whisper', task: { name: 'Automatic Speech Recognition' } },
             {
@@ -221,6 +225,7 @@ describe('fetchModels', () => {
     assert.deepEqual(result, {
       models: [DEFAULT_MODELS.cloudflare, '@cf/zz/new-model'],
       source: 'live',
+      toolCalling: ['@cf/zz/new-model'],
     });
   });
 

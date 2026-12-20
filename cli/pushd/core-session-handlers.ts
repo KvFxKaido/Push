@@ -48,6 +48,7 @@ import {
   writeRunMarker,
 } from '../session-store.js';
 import type { SessionEvent, SessionState } from '../session-store.js';
+import { primeLiveModels } from '../model-catalog.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -437,6 +438,8 @@ export function createCoreSessionHandlers(
         err instanceof Error ? err.message : String(err),
       );
     }
+    // Workers AI's native tool calling is decided from its live catalog.
+    await primeLiveModels(providerConfig, apiKey, { timeoutMs: 5_000 });
 
     const approvalFn = buildApprovalFn(sessionId, entry, runId);
 
