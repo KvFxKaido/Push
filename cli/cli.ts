@@ -302,7 +302,7 @@ Usage:
   push memory backfill          Embed stored memory records that lack an embedding (semantic recall)
 
 Options:
-  --provider <name>             ollama | openrouter | kimi | zai | huggingface | zen | fireworks | deepseek | sakana | openai | anthropic | google | xai (default: ollama)
+  --provider <name>             ollama | openrouter | kimi | zai | huggingface | zen | fireworks | deepseek | sakana | openai | anthropic | google | cloudflare | xai (default: ollama)
   --model <name>                Override model
   --url <endpoint>              Override provider endpoint URL (run / REPL / TUI, or saved by config set/init)
   --api-key <secret>            Set provider API key (run / REPL / TUI, or saved by config set/init)

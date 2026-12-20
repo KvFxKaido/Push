@@ -81,6 +81,7 @@ const EXPECTED_CLI_PROVIDER_ORDER = [
   'openai',
   'xai',
   'anthropic',
+  'cloudflare',
   'google',
 ];
 

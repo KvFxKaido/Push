@@ -3,6 +3,8 @@
  * Free-text input is always accepted — these are suggestions, not constraints.
  */
 import {
+  CLOUDFLARE_DEFAULT_MODEL,
+  CLOUDFLARE_MODELS,
   FIREWORKS_MODELS,
   OLLAMA_MODELS,
   OPENROUTER_MODELS,
@@ -15,12 +17,19 @@ import {
 
 export { FIREWORKS_MODELS, OLLAMA_MODELS, OPENROUTER_MODELS, SAKANA_MODELS, ZEN_MODELS };
 
-export type ProviderId = SharedProviderModelId;
+// Workers AI isn't in the shared catalog: on the web it is a Worker binding, not a keyed provider.
+export type ProviderId = SharedProviderModelId | 'cloudflare';
 
-const CATALOG: Record<ProviderId, readonly string[]> = SHARED_PROVIDER_MODEL_CATALOG;
+const CATALOG: Record<ProviderId, readonly string[]> = {
+  ...SHARED_PROVIDER_MODEL_CATALOG,
+  cloudflare: CLOUDFLARE_MODELS,
+};
 
 /** Default model per provider — provider.ts reads the same shared registry data. */
-export const DEFAULT_MODELS: Record<ProviderId, string> = SHARED_PROVIDER_DEFAULT_MODELS;
+export const DEFAULT_MODELS: Record<ProviderId, string> = {
+  ...SHARED_PROVIDER_DEFAULT_MODELS,
+  cloudflare: CLOUDFLARE_DEFAULT_MODEL,
+};
 
 /**
  * Return the curated model list for a provider.

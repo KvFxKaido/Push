@@ -268,9 +268,11 @@ function zenGeminiConfig(config: ProviderConfig, model: string): ProviderConfig 
 // (lib/ai-gateway.ts): set CF_AI_GATEWAY_ACCOUNT_ID + CF_AI_GATEWAY_SLUG (+
 // CF_AI_GATEWAY_TOKEN for an authenticated gateway, CF_AI_GATEWAY_BYOK for keys
 // the gateway holds) and these providers' default endpoints go through it.
-const CLI_GATEWAY_PROVIDERS: Readonly<Record<string, string>> = {
-  anthropic: 'anthropic',
-  deepseek: 'deepseek',
+// `path` replaces the direct endpoint's path when the gateway's differs from it.
+const CLI_GATEWAY_PROVIDERS: Readonly<Record<string, { slug: string; path?: string }>> = {
+  anthropic: { slug: 'anthropic' },
+  deepseek: { slug: 'deepseek' },
+  cloudflare: { slug: 'workers-ai', path: '/v1/chat/completions' },
 };
 
 /**
@@ -279,8 +281,8 @@ const CLI_GATEWAY_PROVIDERS: Readonly<Record<string, string>> = {
  * endpoint (an explicit URL always wins).
  */
 export function cliGatewayRoute(config: ProviderConfig): { url: string; byok: boolean } | null {
-  const slug = CLI_GATEWAY_PROVIDERS[config.id];
-  if (!slug || config.urlOverridden !== false) return null;
+  const gateway = CLI_GATEWAY_PROVIDERS[config.id];
+  if (!gateway || config.urlOverridden !== false) return null;
   let direct: URL;
   try {
     direct = new URL(config.url);
@@ -288,8 +290,8 @@ export function cliGatewayRoute(config: ProviderConfig): { url: string; byok: bo
     return null;
   }
   const target = resolveAiGatewayFetchTarget(process.env, config.url, {
-    provider: slug,
-    pathSuffix: `${direct.pathname}${direct.search}`,
+    provider: gateway.slug,
+    pathSuffix: gateway.path ?? `${direct.pathname}${direct.search}`,
   });
   return target.upstreamUrl === config.url ? null : { url: target.upstreamUrl, byok: target.byok };
 }
@@ -317,6 +319,9 @@ function resolveEffectiveProviderConfig(config: ProviderConfig): ProviderConfig 
   return openRouterLegacyChatConfig(config);
 }
 
+/** Stands for the account id in a per-account `defaultUrl` until one is set. */
+export const ACCOUNT_PLACEHOLDER = '{account}';
+
 function buildProviderConfig(def: ProviderDefinition): ProviderConfig {
   const cli = def.cli;
   if (!cli) {
@@ -336,7 +341,9 @@ function buildProviderConfig(def: ProviderDefinition): ProviderConfig {
       return firstLiveEnv(cli.urlEnvVars) !== undefined;
     },
     get url() {
-      return firstLiveEnv(cli.urlEnvVars) ?? cli.defaultUrl;
+      const url = firstLiveEnv(cli.urlEnvVars) ?? cli.defaultUrl;
+      const account = cli.accountEnvVars ? firstLiveEnv(cli.accountEnvVars) : undefined;
+      return account ? url.replace(ACCOUNT_PLACEHOLDER, account) : url;
     },
     get defaultModel() {
       // A configured id the provider has since renamed migrates here.
@@ -424,6 +431,11 @@ export function createProviderStream(
   apiKey: string,
   options: { sessionId?: string } = {},
 ): PushStream<LlmMessage> {
+  if (config.url.includes(ACCOUNT_PLACEHOLDER)) {
+    throw new Error(
+      `${config.id} needs a Cloudflare account id: set CLOUDFLARE_ACCOUNT_ID (or CF_AI_GATEWAY_ACCOUNT_ID).`,
+    );
+  }
   const stream = createAdapterStream(config, apiKey, options);
   return (req) =>
     stream(

@@ -19,6 +19,7 @@ function withClearedCliEnv(fn) {
     assert.ok(def.cli, `Expected ${def.id} to carry CLI metadata`);
     envVars.add(def.cli.modelEnvVar);
     for (const envVar of def.cli.urlEnvVars) envVars.add(envVar);
+    for (const envVar of def.cli.accountEnvVars ?? []) envVars.add(envVar);
   }
 
   const previous = new Map();
@@ -72,6 +73,8 @@ describe('provider config parity', () => {
       assert.ok(cfg, `Expected PROVIDER_CONFIGS to include ${def.id}`);
       const expectedEnv = def.cli?.apiKeyEnvVars ?? def.apiKeyEnvVars;
       assert.deepEqual(cfg.apiKeyEnv, expectedEnv);
+      // A provider the web reaches through a Worker binding has no web key to share.
+      if (!def.apiKeyEnvVars) continue;
       const webEnvKey = webProviderEnvKey(def);
       assert.ok(
         cfg.apiKeyEnv.includes(webEnvKey),
