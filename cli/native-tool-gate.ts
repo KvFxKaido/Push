@@ -14,6 +14,7 @@ import {
   ZEN_MODELS,
 } from '../lib/provider-models.ts';
 import { OLLAMA_NATIVE_TOOL_CALLING_DENYLIST } from '../lib/native-tool-gate.ts';
+import { getLiveToolCallingModels } from './model-catalog.ts';
 import {
   resolvePushCapabilityProfile,
   type PushCapabilityProfileOptions,
@@ -50,6 +51,12 @@ function lookupCliPushCapabilityMetadata(
   provider: string,
   modelId: string,
 ): PushModelCapabilityMetadata {
+  // Workers AI: the account catalog's `function_calling` flag, as on the web.
+  // Until it has been fetched this stays a known denial, like every provider
+  // without a curated allowlist (no name-based guess).
+  if (provider === 'cloudflare') {
+    return { toolCall: getLiveToolCallingModels(provider)?.has(modelId) ?? false };
+  }
   const allowlist = CURATED_NATIVE_TOOL_MODELS[provider];
   return { toolCall: allowlist?.has(modelId) ?? false };
 }
