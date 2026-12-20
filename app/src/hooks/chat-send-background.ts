@@ -34,6 +34,11 @@ import type {
 import { getActiveProvider, isProviderAvailable } from '@/lib/orchestrator';
 import { isProviderEngineCapable } from '@/lib/provider-engine-capability';
 import { resolveChatProviderSelection } from '@/lib/provider-selection';
+import { isZenFreeTierModel } from '@push/lib/provider-models';
+import {
+  CHAT_PROVIDER_UNAVAILABLE_MESSAGE,
+  ZEN_FREE_TIER_MESSAGE,
+} from '@/lib/composer-provider-controls';
 import { classifyTurnIntent } from '@/lib/turn-intent';
 import { getSandboxOwnerToken } from '@/lib/sandbox-client';
 import { getUserProfile } from '@/hooks/useUserProfile';
@@ -60,6 +65,52 @@ import type { UseBackgroundCoderJobResult } from './useBackgroundCoderJob';
  * useChat.ts, per the max-lines guard; the trigger-precedence kernel stays
  * in `delegation-mode-settings.ts`.
  */
+/**
+ * Why this send must not start, as a message for the user, or null when it may.
+ * Runs before any turn state is created. It resolves provider and model with
+ * the same inputs `prepareSendContext` passes, so it judges the selection the
+ * turn would really use. Nothing is swapped: a blocked send keeps the user's
+ * selection and says what to change.
+ */
+export function getSendBlockedMessage(
+  conversation: Conversation | undefined,
+  requested?: { provider?: AIProviderType | null; model?: string | null },
+): string | null {
+  const pin = conversation?.provider;
+  if (pin && pin !== 'demo' && !isProviderAvailable(pin)) {
+    console.log(
+      JSON.stringify({
+        level: 'warn',
+        event: 'chat_send_blocked',
+        reason: 'provider_unavailable',
+        provider: pin,
+      }),
+    );
+    return CHAT_PROVIDER_UNAVAILABLE_MESSAGE;
+  }
+  const { provider, model } = resolveChatProviderSelection({
+    existingProvider: pin || null,
+    existingModel: conversation?.model || null,
+    requestedProvider: requested?.provider ?? null,
+    requestedModel: requested?.model || null,
+    fallbackProvider: getActiveProvider(),
+    isProviderAvailable,
+  });
+  if (provider === 'zen' && typeof model === 'string' && isZenFreeTierModel(model)) {
+    console.log(
+      JSON.stringify({
+        level: 'warn',
+        event: 'chat_send_blocked',
+        reason: 'zen_free_tier',
+        provider,
+        model,
+      }),
+    );
+    return ZEN_FREE_TIER_MESSAGE;
+  }
+  return null;
+}
+
 export function resolveSendEngineTrigger(opts: {
   repoRef: React.MutableRefObject<string | null>;
   branchInfoRef: React.RefObject<

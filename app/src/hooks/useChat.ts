@@ -1,5 +1,4 @@
 import { toast } from 'sonner';
-import { CHAT_PROVIDER_UNAVAILABLE_MESSAGE } from '@/lib/composer-provider-controls';
 import { useState, useCallback, useRef, useMemo, useEffect } from 'react';
 import type {
   AgentStatus,
@@ -17,7 +16,6 @@ import type { ToolDispatchBinding } from '@/lib/local-daemon-sandbox-client';
 import { buildAgentEventsByChat, buildQueuedFollowUpsByChat } from '@/lib/chat-runtime-state';
 import {
   getActiveProvider,
-  isProviderAvailable,
   estimateContextTokens,
   getContextBudget,
   type ActiveProvider,
@@ -34,6 +32,7 @@ import { useAgentDelegation } from './useAgentDelegation';
 import { useBackgroundCoderJob } from './useBackgroundCoderJob';
 import { isBackgroundModeEnabled } from '@/lib/background-mode-settings';
 import {
+  getSendBlockedMessage,
   hasActiveBackgroundJob,
   resolveSendEngineTrigger,
   startBackgroundMainChatTurn,
@@ -612,9 +611,10 @@ export function useChat(
       const hasAttachments = Boolean(attachments && attachments.length > 0);
       if (!trimmedText && !hasAttachments) return;
       const targetChat = options?.chatId || activeChatIdRef.current;
-      const pin = targetChat ? conversationsRef.current[targetChat]?.provider : null;
-      if (pin && pin !== 'demo' && !isProviderAvailable(pin)) {
-        toast.error(CHAT_PROVIDER_UNAVAILABLE_MESSAGE);
+      const conv = targetChat ? conversationsRef.current[targetChat] : undefined;
+      const blocked = getSendBlockedMessage(conv, options);
+      if (blocked) {
+        toast.error(blocked);
         return;
       }
       const routeEvents: RunEventInput[] = [];

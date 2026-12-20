@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Conversation } from '@/types';
+import { ZEN_FREE_TIER_MESSAGE } from '@/lib/composer-provider-controls';
 
 // useChat orchestrates ~25 modules. Its core logic is unit-tested through the
 // helpers it composes (chat-send, chat-management, chat-card-actions,
@@ -35,6 +36,7 @@ const providerSelection = vi.hoisted(() => ({
     isModelLocked: false,
   })),
 }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), info: vi.fn() }));
 const sandboxStartMode = vi.hoisted(() => ({
   getSandboxStartMode: vi.fn(() => 'manual'),
 }));
@@ -180,6 +182,7 @@ vi.mock('@/lib/chat-runtime-state', () => chatRuntimeState);
 vi.mock('@/lib/orchestrator', () => orchestrator);
 vi.mock('@/lib/file-awareness-ledger', () => ({ fileLedger }));
 vi.mock('@/lib/provider-selection', () => providerSelection);
+vi.mock('sonner', () => ({ toast }));
 vi.mock('@/lib/sandbox-start-mode', () => sandboxStartMode);
 // Spread the actual module: the inline-lane import chain (chat-send-inline →
 // inline-coder-run → web-search-tools → useOllamaConfig) reads provider
@@ -322,6 +325,17 @@ describe('useChat — public API surface', () => {
     expect(hook.isProviderLocked).toBe(true);
     expect(hook.lockedModel).toBe('gpt-4o');
     expect(hook.modelSwitchBlocked).toBe(false);
+  });
+
+  it('refuses to send on a free-tier Zen model and says why', async () => {
+    const hook = useChat(null);
+    providerSelection.resolveChatProviderSelection.mockReturnValueOnce({
+      provider: 'zen',
+      model: 'big-pickle',
+    } as never);
+    await hook.sendMessage('hello');
+    expect(toast.error).toHaveBeenCalledWith(ZEN_FREE_TIER_MESSAGE);
+    expect(chatSend.streamAssistantRound).not.toHaveBeenCalled();
   });
 
   it('keeps repo chats visible when the current branch is unknown', () => {

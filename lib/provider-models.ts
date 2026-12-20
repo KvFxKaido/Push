@@ -331,6 +331,16 @@ export const ZEN_UNSEEDED_MODELS: string[] = [
   'nemotron-3.5-super-vl-free',
 ];
 
+/**
+ * Zen's free tier (`big-pickle` and every `-free` id) only answers the OpenCode
+ * client. From any other client the request hangs with no response, so callers
+ * refuse these ids instead of sending them.
+ */
+export function isZenFreeTierModel(model: string): boolean {
+  const id = model.trim();
+  return id === 'big-pickle' || id.endsWith('-free');
+}
+
 // Zen renamed its Claude ids from dotted to dash versions (2026-10). A
 // persisted selection of a dotted id would keep sending an id Zen no longer
 // lists, so every reader of a stored Zen selection migrates through this map.
