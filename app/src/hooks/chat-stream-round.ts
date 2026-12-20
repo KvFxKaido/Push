@@ -490,6 +490,14 @@ export async function streamAssistantRound(
     );
     currentProvider = decision.provider as ActiveProvider;
     currentModel = undefined; // resolve the failover provider's own default model
+    const modelSource = { provider: currentProvider };
+    setConversations((prev) => {
+      const chat = prev[chatId];
+      const last = chat?.messages.at(-1);
+      if (last?.role !== 'assistant' || last.status !== 'streaming') return prev;
+      const messages = [...chat.messages.slice(0, -1), { ...last, modelSource }];
+      return { ...prev, [chatId]: { ...chat, messages } };
+    });
     tried.add(decision.provider);
     sameProviderAttempt = 0;
   }

@@ -363,12 +363,13 @@ export function ChatInput({
       ? providerControls.lockedModel
       : (selectedModelControl?.value ?? (selectedProvider === 'demo' ? 'demo' : ''));
 
-  const canChangeProvider = Boolean(providerControls);
-  const canChangeModel = Boolean(providerControls);
+  const switchBlocked = Boolean(isStreaming || selectedModelControl?.isLocked);
+  const canChangeProvider = Boolean(providerControls) && !switchBlocked;
+  const canChangeModel = canChangeProvider;
   const backendValues = providerControls?.availableProviders.map(([value]) => value) ?? [];
   const selectedBackendValue = backendValues.includes(selectedProvider as PreferredProvider)
     ? (selectedProvider as PreferredProvider)
-    : (backendValues[0] ?? '');
+    : '';
 
   const selectedPickerControl =
     selectedModelControl?.kind === 'picker' ? selectedModelControl : undefined;
@@ -486,6 +487,10 @@ export function ChatInput({
 
   const handleSend = (streamingBehavior?: ChatSendOptions['streamingBehavior']) => {
     if (!canSend && !canStreamWithDraft) return;
+    if (isDisplayedProviderLocked && !selectedBackendValue) {
+      toast.error('Chat provider unavailable. Reconnect it or switch models before sending.');
+      return;
+    }
 
     const attachments: AttachmentData[] = readyAttachments.map(
       ({ id, type, filename, mimeType, sizeBytes, content, thumbnail }) => ({
@@ -705,11 +710,7 @@ export function ChatInput({
                   <button
                     type="button"
                     className={`flex h-10 max-w-[188px] items-center gap-2 px-3 text-push-xs text-push-fg-secondary ${COMPOSER_CONTROL_SURFACE_CLASS} ${COMPOSER_CONTROL_INTERACTIVE_CLASS}`}
-                    title={
-                      isDisplayedProviderLocked
-                        ? `${getProviderDisplayName(selectedProvider)} locked for this chat`
-                        : 'Backend and model'
-                    }
+                    title={switchBlocked ? MODEL_LOCKED_MESSAGE : 'Switch model for this chat'}
                   >
                     <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/[0.05] to-transparent" />
                     <ProviderIcon
@@ -728,7 +729,7 @@ export function ChatInput({
                       </button>
                     )}
                     <span className="relative z-10 truncate">{displayModelName}</span>
-                    {isDisplayedProviderLocked ? (
+                    {switchBlocked ? (
                       <Lock className="relative z-10 h-3 w-3 shrink-0" />
                     ) : (
                       <ChevronsUpDown className="relative z-10 h-3 w-3 shrink-0" />
@@ -744,7 +745,9 @@ export function ChatInput({
                   <div className="space-y-2.5 px-1 py-1">
                     <div className="rounded-lg border border-push-edge-hover bg-push-surface px-2.5 py-1.5">
                       <p className="text-push-2xs text-push-fg-muted">
-                        {isDisplayedProviderLocked ? 'Current chat: locked' : 'This chat selection'}
+                        {isDisplayedProviderLocked
+                          ? 'Your next message shares chat history with the selected provider.'
+                          : 'Choose a model for this chat.'}
                       </p>
                     </div>
                     <div className="space-y-1">
@@ -764,6 +767,11 @@ export function ChatInput({
                           }
                           className="h-8 w-full rounded-lg border border-push-edge-hover bg-push-surface px-2.5 text-xs text-push-fg-soft outline-none focus:border-push-edge-focus disabled:opacity-60"
                         >
+                          {!selectedBackendValue && (
+                            <option disabled value="">
+                              {getProviderDisplayName(selectedProvider)} (unavailable)
+                            </option>
+                          )}
                           {providerControls.availableProviders.map(([value, label]) => (
                             <option key={value} value={value}>
                               {label}
@@ -814,11 +822,6 @@ export function ChatInput({
                     >
                       {visionNotice.text}
                     </p>
-                    {isDisplayedProviderLocked && (
-                      <p className="px-1 text-push-2xs text-amber-400">
-                        Changing backend/model here will start a new chat.
-                      </p>
-                    )}
                   </div>
                 </PopoverContent>
               </Popover>

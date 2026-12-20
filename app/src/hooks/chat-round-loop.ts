@@ -226,6 +226,7 @@ function appendStreamingAssistantDraft(loopCtx: SendLoopContext): void {
   const newAssistant: ChatMessage = {
     id: createId(),
     role: 'assistant',
+    modelSource: { provider: loopCtx.lockedProvider, model: loopCtx.resolvedModel },
     content: '',
     timestamp: Date.now(),
     status: 'streaming',

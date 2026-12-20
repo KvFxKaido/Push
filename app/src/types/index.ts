@@ -325,6 +325,8 @@ export interface ToolMeta {
 }
 
 export interface ChatMessage {
+  /** Origin of a reply or its tool result. Older chats get this on their first switch. */
+  modelSource?: { provider: AIProviderType; model?: string };
   id: string;
   role: 'user' | 'assistant';
   content: string;
@@ -813,9 +815,9 @@ export interface Conversation {
   repoFullName?: string; // "owner/repo". Undefined = unscoped (scratch or older chats).
   /** The branch that was active when the conversation was created. Optional for backwards compat. */
   branch?: string;
-  /** The AI provider that was used when the first message was sent. Locked for the whole conversation. */
+  /** Provider for the next turn. Pinned on first send, changeable between runs. */
   provider?: AIProviderType;
-  /** The model id used on first message for the locked provider (if known). */
+  /** Model for the next turn, if known. */
   model?: string;
   /** Persisted, coarse-grained runtime state used to restore the console and queued follow-ups. */
   runState?: ConversationRunState;

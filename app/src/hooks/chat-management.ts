@@ -5,6 +5,8 @@
  * createNewChat, switchChat, renameChat, deleteChat, deleteAllChats.
  */
 
+import { switchConversationModel } from '@/lib/chat-model-switch';
+import type { PreferredProvider } from '@/lib/providers';
 import { useCallback } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { AgentStatusEvent, Conversation, WorkspaceMode } from '@/types';
@@ -29,6 +31,7 @@ export interface ChatManagementParams {
   branchInfoRef: MutableRefObject<{ currentBranch?: string; defaultBranch?: string } | undefined>;
   repoRef: MutableRefObject<string | null>;
   isStreaming: boolean;
+  modelSwitchBlocked?: boolean;
   abortStream: (options?: { clearQueuedFollowUps?: boolean }) => void;
   clearQueuedFollowUps: (chatId: string) => void;
   workspaceModeRef: MutableRefObject<WorkspaceMode | null>;
@@ -268,6 +271,7 @@ export function useChatManagement({
   branchInfoRef,
   repoRef,
   isStreaming,
+  modelSwitchBlocked,
   abortStream,
   clearQueuedFollowUps,
   workspaceModeRef,
@@ -324,6 +328,21 @@ export function useChatManagement({
       isStreaming,
       setActiveChatId,
     ],
+  );
+
+  const setChatModel = useCallback(
+    (id: string, provider: PreferredProvider, model: string) => {
+      if (id !== activeChatIdRef.current || isStreaming || modelSwitchBlocked) return;
+      setConversations((prev) => {
+        const chat = prev[id];
+        if (!chat) return prev;
+        const next = switchConversationModel(chat, provider, model);
+        if (next === chat) return prev;
+        dirtyConversationIdsRef.current.add(id);
+        return { ...prev, [id]: next };
+      });
+    },
+    [activeChatIdRef, dirtyConversationIdsRef, isStreaming, modelSwitchBlocked, setConversations],
   );
 
   const renameChat = useCallback(
@@ -498,6 +517,7 @@ export function useChatManagement({
   return {
     createNewChat,
     switchChat,
+    setChatModel,
     renameChat,
     setChatLinkedLibraries,
     deleteChat,

@@ -40,10 +40,10 @@ The runtime role contract is not the user-facing vocabulary. Human-readable labe
 ### Provider Routing
 
 - Settings stores default backend/model picks plus the active backend preference.
-- The current chat locks the Orchestrator provider/model on first send.
-- Delegated Coder and Explorer runs inherit the chat-locked provider/model.
+- First send pins the chat model. Users can switch it between runs. The web composer updates the same conversation without changing Settings. Replies retain their origin. Requests to a different provider or model use the text of prior tool exchanges and omit native tool IDs and provider-specific reasoning data.
+- Delegated Coder and Explorer runs inherit the chat selection.
 - Reviewer keeps its own sticky provider/model selection.
-- Auditor follows the chat lock when available, otherwise the active backend.
+- Auditor follows the chat selection when available, otherwise the active backend.
 
 ## Key Systems
 

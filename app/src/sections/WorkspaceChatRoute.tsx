@@ -88,7 +88,7 @@ export function WorkspaceChatRoute(props: ChatRouteProps) {
     lockedProvider,
     isProviderLocked,
     lockedModel,
-    isModelLocked,
+    modelSwitchBlocked,
     conversations,
     activeChatId,
     switchChat,
@@ -322,7 +322,7 @@ export function WorkspaceChatRoute(props: ChatRouteProps) {
     isProviderLocked,
     lockedProvider,
     lockedModel,
-    isModelLocked,
+    isModelLocked: Boolean(modelSwitchBlocked),
     markSnapshotActivity,
   });
 

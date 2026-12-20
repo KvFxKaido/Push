@@ -16,6 +16,15 @@ function assistantMessage(overrides: Partial<ChatMessage> = {}): ChatMessage {
 }
 
 describe('MessageBubble', () => {
+  it('shows the original provider and model on an answer', () => {
+    const message = assistantMessage({
+      content: 'From the previous model',
+      modelSource: { provider: 'openai', model: 'gpt-5-mini' },
+    });
+    const html = renderToStaticMarkup(<MessageBubble message={message} />);
+    expect(html).toContain('OpenAI · gpt-5-mini');
+  });
+
   it('hides malformed assistant messages with no cards', () => {
     const message = assistantMessage({
       content:

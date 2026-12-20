@@ -573,8 +573,6 @@ export function DaemonChatBody({
     catalog,
     conversations,
     activeChatId,
-    isProviderLocked,
-    isModelLocked,
     createNewChat,
     switchChat,
     sendMessage,

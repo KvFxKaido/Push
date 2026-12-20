@@ -7,6 +7,7 @@ import {
   type PrepareSendCallbacks,
   type PrepareSendRefs,
 } from './chat-prepare-send';
+import { switchConversationModel } from '@/lib/chat-model-switch';
 import type { SendMessageOptions } from './useChat';
 
 vi.mock('@/lib/orchestrator', () => ({
@@ -287,6 +288,40 @@ describe('prepareSendContext — conversation update', () => {
 });
 
 describe('prepareSendContext — provider/model lock', () => {
+  it('uses the manual selection for the next turn and keeps the original answer intact', async () => {
+    const original = makeConversation({
+      provider: 'openai',
+      model: 'gpt-5-mini',
+      messages: [
+        { id: 'u', role: 'user', content: 'Remember 42', timestamp: 1 },
+        { id: 'a', role: 'assistant', content: 'OK', timestamp: 2, thinking: 'private' },
+      ],
+    });
+    const chat = switchConversationModel(original, 'deepseek', 'deepseek-chat');
+    const refs = makeRefs({ conversationsRef: { current: { [chat.id]: chat } } });
+    const callbacks = makeCallbacks();
+    callbacks.capturedConversations[chat.id] = chat;
+    const result = await prepareSendContext(
+      {
+        trimmedText: 'What number?',
+        attachments: undefined,
+        options: { provider: 'openai', model: 'stale' },
+        chatId: chat.id,
+      },
+      refs,
+      callbacks,
+    );
+    expect(result.lockedProvider).toBe('deepseek');
+    expect(result.resolvedModel).toBe('deepseek-chat');
+    expect(result.apiMessages.map((m) => m.content)).toEqual(['Remember 42', 'OK', 'What number?']);
+    expect(result.apiMessages[1].thinking).toBeUndefined();
+    const saved = callbacks.capturedConversations[chat.id].messages;
+    expect(saved[1].thinking).toBe('private');
+    expect(saved[1].modelSource).toEqual({ provider: 'openai', model: 'gpt-5-mini' });
+    expect(saved[3].modelSource).toEqual({ provider: 'deepseek', model: 'deepseek-chat' });
+    expect(setLastUsedProvider).not.toHaveBeenCalled();
+  });
+
   it('locks the active provider on a new conversation and persists the choice globally', async () => {
     const refs = makeRefs({ conversationsRef: { current: { 'chat-1': makeConversation() } } });
     const callbacks = makeCallbacks();

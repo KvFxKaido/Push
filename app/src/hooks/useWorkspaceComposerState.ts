@@ -87,8 +87,8 @@ type WorkspaceComposerStateArgs = {
   catalog: ModelCatalog;
   conversations: Record<string, Conversation>;
   activeChatId: string | null;
-  isProviderLocked: boolean;
-  isModelLocked: boolean;
+  setChatModel?: (id: string, provider: PreferredProvider, model: string) => void;
+  modelSwitchBlocked?: boolean;
   createNewChat: () => string;
   switchChat: (id: string) => void;
   sendMessage: (
@@ -105,8 +105,8 @@ export function useWorkspaceComposerState({
   catalog,
   conversations,
   activeChatId,
-  isProviderLocked,
-  isModelLocked,
+  setChatModel,
+  modelSwitchBlocked,
   createNewChat,
   switchChat,
   sendMessage,
@@ -312,23 +312,6 @@ export function useWorkspaceComposerState({
     [normalizeChatDraft],
   );
 
-  const ensureDraftChatForComposerChange = useCallback((): string => {
-    if (activeChatId && !isProviderLocked && !isModelLocked) {
-      return activeChatId;
-    }
-
-    const nextId = createNewChat();
-    upsertChatDraft(nextId, activeChatDraft);
-    return nextId;
-  }, [
-    activeChatDraft,
-    activeChatId,
-    createNewChat,
-    isModelLocked,
-    isProviderLocked,
-    upsertChatDraft,
-  ]);
-
   const sendMessageWithChatDraft = useCallback(
     (message: string, attachments?: AttachmentData[], options?: ChatSendOptions) => {
       if (activeChatDraft.provider) {
@@ -354,178 +337,70 @@ export function useWorkspaceComposerState({
     switchChat(id);
   }, [activeChatDraft, createNewChat, rememberChatModel, switchChat]);
 
-  const handleSelectBackend = useCallback(
-    (provider: PreferredProvider) => {
-      const chatId = ensureDraftChatForComposerChange();
-      upsertChatDraft(chatId, { provider });
+  const selectChatModel = useCallback(
+    (provider: PreferredProvider, value: string) => {
+      if (modelSwitchBlocked || !availableChatProviders.has(provider)) return;
+      const model =
+        provider === 'fireworks'
+          ? normalizeFireworksModelName(value)
+          : provider === 'sakana'
+            ? normalizeSakanaModelName(value)
+            : value.trim();
+
+      if (activeChatId && activeConversation?.provider) {
+        if (!setChatModel || !model) return;
+        setChatModel(activeChatId, provider, model);
+      } else {
+        const id = activeChatId || createNewChat();
+        upsertChatDraft(id, { provider, models: { [provider]: model } });
+      }
+      rememberChatModel(provider, model);
     },
-    [ensureDraftChatForComposerChange, upsertChatDraft],
+    [
+      activeChatId,
+      activeConversation?.provider,
+      availableChatProviders,
+      createNewChat,
+      modelSwitchBlocked,
+      rememberChatModel,
+      setChatModel,
+      upsertChatDraft,
+    ],
   );
 
-  const handleSelectOllamaModelFromChat = useCallback(
-    (model: string) => {
-      rememberChatModel('ollama', model);
-      const chatId = ensureDraftChatForComposerChange();
-      upsertChatDraft(chatId, { models: { ollama: model } });
-    },
-    [ensureDraftChatForComposerChange, rememberChatModel, upsertChatDraft],
-  );
+  const handleSelectBackend = (provider: PreferredProvider) =>
+    selectChatModel(provider, activeChatDraft.models[provider]);
 
-  const handleSelectOpenRouterModelFromChat = useCallback(
-    (model: string) => {
-      rememberChatModel('openrouter', model);
-      const chatId = ensureDraftChatForComposerChange();
-      upsertChatDraft(chatId, { models: { openrouter: model } });
-    },
-    [ensureDraftChatForComposerChange, rememberChatModel, upsertChatDraft],
-  );
-
-  const handleSelectZaiModelFromChat = useCallback(
-    (model: string) => {
-      rememberChatModel('zai', model);
-      const chatId = ensureDraftChatForComposerChange();
-      upsertChatDraft(chatId, { models: { zai: model } });
-    },
-    [ensureDraftChatForComposerChange, rememberChatModel, upsertChatDraft],
-  );
-
-  const handleSelectKimiModelFromChat = useCallback(
-    (model: string) => {
-      rememberChatModel('kimi', model);
-      const chatId = ensureDraftChatForComposerChange();
-      upsertChatDraft(chatId, { models: { kimi: model } });
-    },
-    [ensureDraftChatForComposerChange, rememberChatModel, upsertChatDraft],
-  );
-
-  const handleSelectHuggingFaceModelFromChat = useCallback(
-    (model: string) => {
-      rememberChatModel('huggingface', model);
-      const chatId = ensureDraftChatForComposerChange();
-      upsertChatDraft(chatId, { models: { huggingface: model } });
-    },
-    [ensureDraftChatForComposerChange, rememberChatModel, upsertChatDraft],
-  );
-
-  const handleSelectCloudflareModelFromChat = useCallback(
-    (model: string) => {
-      rememberChatModel('cloudflare', model);
-      const chatId = ensureDraftChatForComposerChange();
-      upsertChatDraft(chatId, { models: { cloudflare: model } });
-    },
-    [ensureDraftChatForComposerChange, rememberChatModel, upsertChatDraft],
-  );
-
-  const handleSelectCloudflareGatewayModelFromChat = useCallback(
-    (model: string) => {
-      rememberChatModel('cloudflare-gateway', model);
-      const chatId = ensureDraftChatForComposerChange();
-      upsertChatDraft(chatId, { models: { 'cloudflare-gateway': model } });
-    },
-    [ensureDraftChatForComposerChange, rememberChatModel, upsertChatDraft],
-  );
-
-  const handleSelectZenModelFromChat = useCallback(
-    (model: string) => {
-      rememberChatModel('zen', model);
-      const chatId = ensureDraftChatForComposerChange();
-      upsertChatDraft(chatId, { models: { zen: model } });
-    },
-    [ensureDraftChatForComposerChange, rememberChatModel, upsertChatDraft],
-  );
-
-  const handleSelectFireworksModelFromChat = useCallback(
-    (model: string) => {
-      const normalizedModel = normalizeFireworksModelName(model);
-      rememberChatModel('fireworks', normalizedModel);
-      const chatId = ensureDraftChatForComposerChange();
-      upsertChatDraft(chatId, { models: { fireworks: normalizedModel } });
-    },
-    [ensureDraftChatForComposerChange, rememberChatModel, upsertChatDraft],
-  );
-
-  const handleSelectSakanaModelFromChat = useCallback(
-    (model: string) => {
-      const normalizedModel = normalizeSakanaModelName(model);
-      rememberChatModel('sakana', normalizedModel);
-      const chatId = ensureDraftChatForComposerChange();
-      upsertChatDraft(chatId, { models: { sakana: normalizedModel } });
-    },
-    [ensureDraftChatForComposerChange, rememberChatModel, upsertChatDraft],
-  );
-
-  const handleSelectDeepSeekModelFromChat = useCallback(
-    (model: string) => {
-      rememberChatModel('deepseek', model);
-      const chatId = ensureDraftChatForComposerChange();
-      upsertChatDraft(chatId, { models: { deepseek: model } });
-    },
-    [ensureDraftChatForComposerChange, rememberChatModel, upsertChatDraft],
-  );
-
-  const handleSelectAnthropicModelFromChat = useCallback(
-    (model: string) => {
-      rememberChatModel('anthropic', model);
-      const chatId = ensureDraftChatForComposerChange();
-      upsertChatDraft(chatId, { models: { anthropic: model } });
-    },
-    [ensureDraftChatForComposerChange, rememberChatModel, upsertChatDraft],
-  );
-
-  const handleSelectOpenAIModelFromChat = useCallback(
-    (model: string) => {
-      rememberChatModel('openai', model);
-      const chatId = ensureDraftChatForComposerChange();
-      upsertChatDraft(chatId, { models: { openai: model } });
-    },
-    [ensureDraftChatForComposerChange, rememberChatModel, upsertChatDraft],
-  );
-
-  const handleSelectXAIModelFromChat = useCallback(
-    (model: string) => {
-      rememberChatModel('xai', model);
-      const chatId = ensureDraftChatForComposerChange();
-      upsertChatDraft(chatId, { models: { xai: model } });
-    },
-    [ensureDraftChatForComposerChange, rememberChatModel, upsertChatDraft],
-  );
-
-  const handleSelectGoogleModelFromChat = useCallback(
-    (model: string) => {
-      rememberChatModel('google', model);
-      const chatId = ensureDraftChatForComposerChange();
-      upsertChatDraft(chatId, { models: { google: model } });
-    },
-    [ensureDraftChatForComposerChange, rememberChatModel, upsertChatDraft],
-  );
+  const modelHandlers = useMemo(() => {
+    const select = (provider: PreferredProvider) => (model: string) =>
+      selectChatModel(provider, model);
+    return {
+      handleSelectOllamaModelFromChat: select('ollama'),
+      handleSelectOpenRouterModelFromChat: select('openrouter'),
+      handleSelectZaiModelFromChat: select('zai'),
+      handleSelectKimiModelFromChat: select('kimi'),
+      handleSelectHuggingFaceModelFromChat: select('huggingface'),
+      handleSelectCloudflareModelFromChat: select('cloudflare'),
+      handleSelectCloudflareGatewayModelFromChat: select('cloudflare-gateway'),
+      handleSelectZenModelFromChat: select('zen'),
+      handleSelectFireworksModelFromChat: select('fireworks'),
+      handleSelectSakanaModelFromChat: select('sakana'),
+      handleSelectDeepSeekModelFromChat: select('deepseek'),
+      handleSelectAnthropicModelFromChat: select('anthropic'),
+      handleSelectOpenAIModelFromChat: select('openai'),
+      handleSelectXAIModelFromChat: select('xai'),
+      handleSelectGoogleModelFromChat: select('google'),
+    };
+  }, [selectChatModel]);
 
   return {
     selectedChatProvider: activeChatDraft.provider,
     selectedChatModels: activeChatDraft.models,
     sendMessageWithChatDraft,
     handleCreateNewChat,
-    // Exposed so the pre-flight menu's drain effect can anchor a
-    // newly minted chat to a user-picked provider/model without
-    // touching the workspace-wide catalog default — the
-    // first-send-anchors-lock mechanism then locks the chat to that
-    // pick. Internal callers (handleSelectBackend / handleSelect*Model)
-    // continue to wrap this with ensureDraftChatForComposerChange.
+    // Pre-flight still stages a new chat without persisting a selection until first send.
     upsertChatDraft,
     handleSelectBackend,
-    handleSelectOllamaModelFromChat,
-    handleSelectOpenRouterModelFromChat,
-    handleSelectZaiModelFromChat,
-    handleSelectKimiModelFromChat,
-    handleSelectHuggingFaceModelFromChat,
-    handleSelectCloudflareModelFromChat,
-    handleSelectCloudflareGatewayModelFromChat,
-    handleSelectZenModelFromChat,
-    handleSelectFireworksModelFromChat,
-    handleSelectSakanaModelFromChat,
-    handleSelectDeepSeekModelFromChat,
-    handleSelectAnthropicModelFromChat,
-    handleSelectOpenAIModelFromChat,
-    handleSelectXAIModelFromChat,
-    handleSelectGoogleModelFromChat,
+    ...modelHandlers,
   };
 }

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { PreferredProvider } from '@/lib/providers';
 import type { AIProviderType } from '@/types';
 
-export const MODEL_LOCKED_MESSAGE = 'Current chat locked; choosing a model starts a new chat.';
+export const MODEL_LOCKED_MESSAGE = 'Finish or stop the current run to switch models.';
 
 interface ComposerModelControlBase {
   provider: PreferredProvider;

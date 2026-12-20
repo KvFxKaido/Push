@@ -1,0 +1,61 @@
+import type { AIProviderType, ChatMessage, Conversation } from '@/types';
+import type { PreferredProvider } from './providers';
+import { strandedReasoningAnswerText } from './message-content';
+
+/** Only an explicit picker action moves the pin. Keep the original chat and run history. */
+export function switchConversationModel(
+  chat: Conversation,
+  provider: PreferredProvider,
+  model: string,
+): Conversation {
+  const next = model.trim();
+  if (!next || chat.mode === 'relay' || (chat.provider === provider && chat.model === next)) {
+    return chat;
+  }
+
+  // Older transcripts have only a conversation-level pin. Capture it before replacing it.
+  const previous = chat.provider ? { provider: chat.provider, model: chat.model } : undefined;
+  const messages = chat.messages.map((message) => {
+    if (!previous || message.modelSource || message.kind) return message;
+    if (message.role !== 'assistant' && !message.isToolResult) return message;
+    return { ...message, modelSource: previous };
+  });
+  return { ...chat, provider, model: next, messages };
+}
+
+/** Build a request copy. Never erase replay data from storage when switching away and back. */
+export function historyForModel(
+  messages: readonly ChatMessage[],
+  provider: AIProviderType,
+  model: string | undefined,
+  textOnly = false,
+): ChatMessage[] {
+  return messages.map((message, index) => {
+    // The composer checks new attachments. Earlier images can predate a text-only model.
+    if (textOnly && index < messages.length - 1 && message.attachments?.some(isImage)) {
+      const images = message.attachments.filter(isImage);
+      const notes = images.map((a) => `[Image omitted for text-only model: ${a.filename}]`);
+      return {
+        ...message,
+        content: [message.content, ...notes].filter(Boolean).join('\n'),
+        attachments: message.attachments.filter((a) => !isImage(a)),
+      };
+    }
+    const source = message.modelSource;
+    if (!source || (source.provider === provider && source.model === model)) return message;
+
+    // Keep the portable text transcript (including fenced calls and results). Signed and
+    // encrypted reasoning and native tool IDs belong to the original model's wire format.
+    const copy = { ...message, content: strandedReasoningAnswerText(message) ?? message.content };
+    delete copy.thinking;
+    delete copy.reasoningBlocks;
+    delete copy.responsesReasoningItems;
+    delete copy.toolUses;
+    delete copy.toolResults;
+    return copy;
+  });
+}
+
+function isImage(attachment: { type: string }): boolean {
+  return attachment.type === 'image';
+}

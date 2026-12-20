@@ -34,6 +34,19 @@ function buildProps(
 }
 
 describe('ChatInput', () => {
+  it('allows switching a pinned chat between turns only', () => {
+    const props = buildProps();
+    Object.assign(props.providerControls!, {
+      isProviderLocked: true,
+      lockedProvider: 'zen',
+      lockedModel: 'big-pickle',
+    });
+    expect(renderToStaticMarkup(<ChatInput {...props} />)).toContain('Switch model for this chat');
+    expect(renderToStaticMarkup(<ChatInput {...props} isStreaming />)).toContain(
+      'Finish or stop the current run',
+    );
+  });
+
   it('shows the selected provider model instead of falling back to demo', () => {
     const html = renderToStaticMarkup(<ChatInput {...buildProps()} />);
 

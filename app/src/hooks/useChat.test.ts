@@ -321,6 +321,7 @@ describe('useChat — public API surface', () => {
     expect(hook.lockedProvider).toBe('openrouter');
     expect(hook.isProviderLocked).toBe(true);
     expect(hook.lockedModel).toBe('gpt-4o');
+    expect(hook.modelSwitchBlocked).toBe(false);
   });
 
   it('keeps repo chats visible when the current branch is unknown', () => {
@@ -504,6 +505,7 @@ describe('useChat — queued follow-ups (pre-extraction characterization)', () =
       expect.objectContaining({ 'chat-1': expect.any(Object) }),
     );
     expect(hook.queuedFollowUpCount).toBe(2);
+    expect(hook.modelSwitchBlocked).toBe(true);
   });
 
   it('queuedFollowUpCount is derived from the active chat only', () => {
