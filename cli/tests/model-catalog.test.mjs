@@ -100,6 +100,7 @@ describe('catalog parity', () => {
       xai: extractExportedStringConstant(providerModelsSource, 'XAI_DEFAULT_MODEL'),
       anthropic: extractExportedStringConstant(providerModelsSource, 'ANTHROPIC_DEFAULT_MODEL'),
       google: extractExportedStringConstant(providerModelsSource, 'GOOGLE_DEFAULT_MODEL'),
+      cloudflare: extractExportedStringConstant(providerModelsSource, 'CLOUDFLARE_DEFAULT_MODEL'),
     });
   });
 });
@@ -132,6 +133,7 @@ describe('DEFAULT_MODELS', () => {
   it('covers all providers', () => {
     assert.deepEqual(Object.keys(DEFAULT_MODELS).sort(), [
       'anthropic',
+      'cloudflare',
       'deepseek',
       'fireworks',
       'google',

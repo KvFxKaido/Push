@@ -112,6 +112,7 @@ export interface PushConfig {
   xai?: ProviderConfig;
   anthropic?: ProviderConfig;
   google?: ProviderConfig;
+  cloudflare?: ProviderConfig;
   [key: string]: unknown;
 }
 
@@ -411,7 +412,8 @@ export function applyConfigToEnv(config: PushConfig): void {
 }
 
 // Provider config keys whose `url`/`apiKey`/`model` map to the
-// `PUSH_<ID>_{URL,API_KEY,MODEL}` env vars consumed by `cli/provider.ts`.
+// `PUSH_<ID>_{URL,API_KEY,MODEL}` env vars consumed by `cli/provider.ts`
+// (see PROVIDER_API_KEY_ENV for the key names that differ).
 // Single source of truth for both startup application and live reload.
 const PROVIDER_CONFIG_KEYS = [
   'ollama',
@@ -427,7 +429,15 @@ const PROVIDER_CONFIG_KEYS = [
   'xai',
   'anthropic',
   'google',
+  'cloudflare',
 ] as const;
+
+// Providers whose saved `apiKey` belongs on an env var other than
+// `PUSH_<ID>_API_KEY`. Workers AI takes a Cloudflare API token, and
+// `cli/provider.ts` reads it from the token name only.
+const PROVIDER_API_KEY_ENV: Partial<Record<(typeof PROVIDER_CONFIG_KEYS)[number], string>> = {
+  cloudflare: 'PUSH_CLOUDFLARE_API_TOKEN',
+};
 
 /**
  * Apply each provider's `url`/`apiKey`/`model` to `PUSH_<ID>_{URL,API_KEY,MODEL}`.
@@ -445,12 +455,11 @@ function applyProviderEnv(config: PushConfig, overwrite: boolean): string[] {
     const p = ensureObject(config[id]) as ProviderConfig;
     const prefix = `PUSH_${id.toUpperCase()}`;
     const fields: Array<[string, unknown]> = [
-      ['URL', p.url],
-      ['API_KEY', p.apiKey],
-      ['MODEL', p.model],
+      [`${prefix}_URL`, p.url],
+      [PROVIDER_API_KEY_ENV[id] ?? `${prefix}_API_KEY`, p.apiKey],
+      [`${prefix}_MODEL`, p.model],
     ];
-    for (const [suffix, raw] of fields) {
-      const envKey = `${prefix}_${suffix}`;
+    for (const [envKey, raw] of fields) {
       if (!overwrite) {
         setEnvIfMissing(envKey, raw);
         continue;

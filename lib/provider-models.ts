@@ -38,7 +38,8 @@ export const KIMI_DEFAULT_MODEL = 'kimi-k2.7-code-highspeed';
 // Model ids are `org/model` hub ids, optionally `:provider`-suffixed to pin a host.
 // Verified live on /v1/models 2026-07-10.
 export const HUGGINGFACE_DEFAULT_MODEL = 'deepseek-ai/DeepSeek-V4-Pro';
-export const CLOUDFLARE_DEFAULT_MODEL = '@cf/qwen/qwen3-30b-a3b-fp8';
+// `@cf/qwen/qwen3-30b-a3b-fp8` was retired on 2026-11-20 (Workers AI answers 410).
+export const CLOUDFLARE_DEFAULT_MODEL = '@cf/zai-org/glm-5.3';
 /** Maximum length for OpenRouter session_id field (per API spec). */
 export const OPENROUTER_MAX_SESSION_ID_LENGTH = 256;
 // Paid, Chat Completions, verified answering through Push on 2026-10-25. Not
@@ -179,13 +180,16 @@ export const HUGGINGFACE_MODELS: string[] = [
   'inclusionAI/Ling-2.6-1T:novita',
 ];
 
+// Checked against the account's Workers AI catalog on 2026-12-20; `gemma-3-12b-it` is gone.
 export const CLOUDFLARE_MODELS: string[] = [
   CLOUDFLARE_DEFAULT_MODEL,
+  '@cf/openai/gpt-oss-120b',
+  '@cf/qwen/qwen3.8-27b',
+  '@cf/google/gemma-4-26b-a4b-it',
   '@cf/qwen/qwen2.5-coder-32b-instruct',
   '@cf/openai/gpt-oss-20b',
   '@cf/meta/llama-4-scout-17b-16e-instruct',
   '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-  '@cf/google/gemma-3-12b-it',
 ];
 
 // Cloudflare AI Gateway unified `/compat` catalog (Path 2 spike, 2026-08-07

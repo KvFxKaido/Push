@@ -407,6 +407,10 @@ Config resolves in order: CLI flags > env vars > config file > defaults.
 | `PUSH_GOOGLE_URL` | Google Gemini base URL (default: `https://generativelanguage.googleapis.com/v1beta`) |
 | `PUSH_GOOGLE_API_KEY` | Google Gemini API key (also accepted as `GEMINI_API_KEY`) |
 | `PUSH_GOOGLE_MODEL` | Google Gemini model (default: `gemini-3.5-flash`) |
+| `PUSH_CLOUDFLARE_URL` | Cloudflare Workers AI OpenAI-compatible endpoint; `{account}` is filled from the account id below (default: `https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1/chat/completions`) |
+| `PUSH_CLOUDFLARE_API_TOKEN` | Cloudflare API token with Workers AI permission (also accepted as `CLOUDFLARE_API_TOKEN`) |
+| `PUSH_CLOUDFLARE_ACCOUNT_ID` | Cloudflare account id for Workers AI (also accepted as `CLOUDFLARE_ACCOUNT_ID`, then `CF_AI_GATEWAY_ACCOUNT_ID`) |
+| `PUSH_CLOUDFLARE_MODEL` | Cloudflare Workers AI model (default: `@cf/zai-org/glm-5.3`) |
 | `PUSH_PROVIDER_FAILOVER` | `1`/`true` to opt into round-scoped provider failover. The CLI retries the locked provider first, then may rescue the current round on another configured provider with the same wire shape. Default: off. |
 | `PUSH_TAVILY_API_KEY` | Optional Tavily key for premium web search (`web_search`) |
 | `PUSH_WEB_SEARCH_BACKEND` | Web search backend: `auto` (default), `tavily`, `ollama`, `duckduckgo` |
@@ -451,6 +455,7 @@ The CLI ships thirteen providers. Five (`ollama`, `kimi`, `zai`, `huggingface`, 
 | `openai` | `gpt-5.4` | Yes |
 | `xai` | `grok-4.5` | Yes |
 | `anthropic` | `claude-sonnet-4-6` | Yes |
+| `cloudflare` | `@cf/zai-org/glm-5.3` | Yes |
 | `google` | `gemini-3.5-flash` | Yes |
 
 Removed providers (`mistral`, `minimax`, `azure`, `bedrock`, `vertex`, `kilocode`, `nvidia`) are gracefully redirected to `openrouter` with a warning.
@@ -467,9 +472,9 @@ Claude Max and Team plans include monthly Claude Platform API credits ($100 on M
 
 When the month's credits are used up, requests stop until the next grant unless the Console organization has other credits or auto-reload; usage is never charged to the Claude plan. The credits don't cover interactive Claude Code sessions, but that restriction doesn't apply to Push.
 
-### Cloudflare AI Gateway (`anthropic`, `deepseek`)
+### Cloudflare AI Gateway (`anthropic`, `deepseek`, `cloudflare`)
 
-The CLI can send `anthropic` and `deepseek` through the same Cloudflare AI Gateway the web Worker uses, with the same env names and shared routing code (`lib/ai-gateway.ts`). Set:
+The CLI can send `anthropic`, `deepseek` and `cloudflare` (Workers AI) through the same Cloudflare AI Gateway the web Worker uses, with the same env names and shared routing code (`lib/ai-gateway.ts`). Set:
 
 | Variable | Meaning |
 |---|---|
@@ -478,8 +483,9 @@ The CLI can send `anthropic` and `deepseek` through the same Cloudflare AI Gatew
 | `CF_AI_GATEWAY_TOKEN` | Gateway token, sent as `cf-aig-authorization` (authenticated gateways) |
 | `CF_AI_GATEWAY_BYOK` | Comma-separated providers whose key the gateway stores, e.g. `anthropic,deepseek` |
 
-With account and slug set, those two providers' **default** endpoints go through the gateway. An endpoint you set yourself (`PUSH_ANTHROPIC_URL`, `--url`, config) is never rewritten, even when it's the built-in URL. Setting it is how you pin a provider direct. Requests get `cf-aig-skip-cache`, and the token is only ever sent to the gateway host.
+With account and slug set, those providers' **default** endpoints go through the gateway (Workers AI through its `workers-ai` provider). An endpoint you set yourself (`PUSH_ANTHROPIC_URL`, `--url`, config) is never rewritten, even when it's the built-in URL. Setting it is how you pin a provider direct. Requests get `cf-aig-skip-cache`, and the token is only ever sent to the gateway host.
 
+- **Workers AI** is not a BYOK provider: the gateway cannot inject its credential, so `cloudflare` always sends your Cloudflare API token, through the gateway or direct.
 - **BYOK:** for a provider listed in `CF_AI_GATEWAY_BYOK`, no key is needed. Push sends none and the gateway injects its stored key, so the CLI never holds the raw provider key. The stored key bills whichever Console organization it belongs to. To spend the Max/Team credits above, the gateway's key must come from the credits-linked organization.
 - **Fallback:** when you also have a direct key (`PUSH_ANTHROPIC_API_KEY` / `PUSH_DEEPSEEK_API_KEY` or config), a gateway or transport failure before any output retries the turn on the provider's direct endpoint, and logs `cli_gateway_fell_back_direct` to stderr. That covers network errors, 5xx, and 401/403, the last two meaning a bad gateway token or a BYOK key the gateway lacks. Request errors (400/404/422) and 429s surface as-is, since they would fail direct too or would silently spend a different key. Without a direct key, the gateway error surfaces.
 - With no gateway env set, nothing changes: requests go direct, with no gateway headers.
@@ -750,7 +756,7 @@ TUI Remote flow:
                                     phone (tap a Connected row there to resume the session)
 
 Options:
-  --provider <name>       ollama | openrouter | kimi | zai | huggingface | zen | fireworks | deepseek | sakana | openai | xai | anthropic | google (default: ollama)
+  --provider <name>       ollama | openrouter | kimi | zai | huggingface | zen | fireworks | deepseek | sakana | openai | xai | anthropic | cloudflare | google (default: ollama)
   --model <name>          Override model
   --url <endpoint>        Override provider endpoint URL (run / REPL / TUI; beats env and config)
   --api-key <secret>      Set provider API key (run / REPL / TUI; beats env and config)

@@ -138,6 +138,9 @@ export interface ProviderCliDefinition {
   readonly modelEnvVar: string;
   /** Optional CLI-only key aliases layered over the shared provider aliases. */
   readonly apiKeyEnvVars?: readonly string[];
+  /** Env vars checked live, in order, for the account id that fills `{account}`
+   *  in `defaultUrl`. Only for providers whose endpoint is per-account. */
+  readonly accountEnvVars?: readonly string[];
 }
 
 export interface ProviderIconDefinition {
@@ -447,6 +450,21 @@ export const PROVIDER_DEFINITIONS: readonly ProviderDefinition[] = [
       envUrl: 'Worker binding',
       modelContextWindow: 131_072,
       modelStorageKey: 'cloudflare_model',
+    },
+    // The CLI has no Worker binding, so it calls Workers AI's OpenAI-compatible
+    // REST endpoint with a Cloudflare API token (Workers AI permission). The
+    // gateway can't inject that token: Workers AI isn't a BYOK provider.
+    cli: {
+      order: 125,
+      defaultUrl: 'https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1/chat/completions',
+      urlEnvVars: ['PUSH_CLOUDFLARE_URL'],
+      modelEnvVar: 'PUSH_CLOUDFLARE_MODEL',
+      apiKeyEnvVars: ['PUSH_CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_TOKEN'],
+      accountEnvVars: [
+        'PUSH_CLOUDFLARE_ACCOUNT_ID',
+        'CLOUDFLARE_ACCOUNT_ID',
+        'CF_AI_GATEWAY_ACCOUNT_ID',
+      ],
     },
   },
   {
