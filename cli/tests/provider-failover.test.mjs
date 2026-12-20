@@ -207,6 +207,35 @@ describe('resolveCliFailoverCandidates', () => {
     }
   });
 
+  // CLOUDFLARE_API_TOKEN is the variable wrangler uses, so it is often set with
+  // no Workers AI account id. That provider cannot start a stream, and offering
+  // it would turn a recoverable failure into "needs a Cloudflare account id".
+  it('skips a per-account provider whose account id is not set', () => {
+    const noAccount = {
+      PUSH_CLOUDFLARE_URL: undefined,
+      PUSH_CLOUDFLARE_ACCOUNT_ID: undefined,
+      CLOUDFLARE_ACCOUNT_ID: undefined,
+      CF_AI_GATEWAY_ACCOUNT_ID: undefined,
+      CF_AI_GATEWAY_SLUG: undefined,
+    };
+    let restore = withProviderKeys({ ...noAccount, CLOUDFLARE_API_TOKEN: 'cf-token' });
+    try {
+      assert.deepEqual(ids(resolveCliFailoverCandidates('zen', new Set(['zen']))), []);
+    } finally {
+      restore();
+    }
+    restore = withProviderKeys({
+      ...noAccount,
+      CLOUDFLARE_API_TOKEN: 'cf-token',
+      CLOUDFLARE_ACCOUNT_ID: 'acct123',
+    });
+    try {
+      assert.deepEqual(ids(resolveCliFailoverCandidates('zen', new Set(['zen']))), ['cloudflare']);
+    } finally {
+      restore();
+    }
+  });
+
   it('excludes providers already tried this round', () => {
     const restore = withProviderKeys({
       PUSH_OPENAI_API_KEY: 'k-openai',

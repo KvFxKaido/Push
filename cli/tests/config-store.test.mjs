@@ -20,6 +20,10 @@ const savedEnv = {
   PUSH_ZEN_API_KEY: process.env.PUSH_ZEN_API_KEY,
   PUSH_ZEN_MODEL: process.env.PUSH_ZEN_MODEL,
   PUSH_ANTHROPIC_API_KEY: process.env.PUSH_ANTHROPIC_API_KEY,
+  PUSH_CLOUDFLARE_URL: process.env.PUSH_CLOUDFLARE_URL,
+  PUSH_CLOUDFLARE_API_TOKEN: process.env.PUSH_CLOUDFLARE_API_TOKEN,
+  PUSH_CLOUDFLARE_API_KEY: process.env.PUSH_CLOUDFLARE_API_KEY,
+  PUSH_CLOUDFLARE_MODEL: process.env.PUSH_CLOUDFLARE_MODEL,
 };
 
 function restoreEnv() {
@@ -161,6 +165,33 @@ describe('applyConfigToEnv', () => {
 describe('reapplyProviderConfigToEnv', () => {
   afterEach(() => {
     restoreEnv();
+  });
+
+  // Workers AI authenticates with a Cloudflare API token, read from
+  // PUSH_CLOUDFLARE_API_TOKEN, so its saved `apiKey` must land there and not on
+  // the generic `_API_KEY` name nothing reads.
+  it('applies a saved Cloudflare config, with the key on the token env var', () => {
+    for (const key of [
+      'PUSH_CLOUDFLARE_URL',
+      'PUSH_CLOUDFLARE_API_TOKEN',
+      'PUSH_CLOUDFLARE_API_KEY',
+      'PUSH_CLOUDFLARE_MODEL',
+    ]) {
+      delete process.env[key];
+    }
+    const saved = {
+      cloudflare: { url: 'https://cf.example/v1', apiKey: 'cf-token', model: '@cf/x/y' },
+    };
+
+    applyConfigToEnv(saved);
+    assert.equal(process.env.PUSH_CLOUDFLARE_API_TOKEN, 'cf-token');
+    assert.equal(process.env.PUSH_CLOUDFLARE_API_KEY, undefined);
+    assert.equal(process.env.PUSH_CLOUDFLARE_URL, 'https://cf.example/v1');
+    assert.equal(process.env.PUSH_CLOUDFLARE_MODEL, '@cf/x/y');
+
+    const changed = reapplyProviderConfigToEnv({ cloudflare: { apiKey: 'cf-rotated' } });
+    assert.equal(process.env.PUSH_CLOUDFLARE_API_TOKEN, 'cf-rotated');
+    assert.deepEqual(changed, ['PUSH_CLOUDFLARE_API_TOKEN']);
   });
 
   // The core of the TUI-key-rotation fix: a daemon inherits a stale provider

@@ -672,6 +672,10 @@ export function resolveCliFailoverCandidates(
   for (const config of Object.values(PROVIDER_CONFIGS)) {
     if (config.id === lockedId || tried.has(config.id)) continue;
     if (cliProviderShape(config) !== shape) continue;
+    // A per-account endpoint with no account id cannot start a stream
+    // (`createProviderStream` throws), so it is not a usable candidate even
+    // when its key is present.
+    if (config.url.includes(ACCOUNT_PLACEHOLDER)) continue;
     let apiKey = '';
     try {
       apiKey = resolveApiKey(config);

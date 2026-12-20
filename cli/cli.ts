@@ -1196,7 +1196,7 @@ async function handleProviderCommand(arg, ctx, state, config) {
 
   if (!target) {
     process.stdout.write(
-      `Unknown provider: ${arg}. Use: ollama, openrouter, kimi, zai, huggingface, zen, fireworks, deepseek, sakana, openai, anthropic, google, xai\n`,
+      `Unknown provider: ${arg}. Use: ${providers.map((p) => p.id).join(', ')}\n`,
     );
     return;
   }
