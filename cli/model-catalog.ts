@@ -198,6 +198,12 @@ export async function fetchModels(
 const LIVE_MODEL_PROVIDERS = new Set(['cloudflare']);
 /** How long a failed live fetch is left alone before the next prime tries again. */
 export const LIVE_MODELS_RETRY_MS = 60_000;
+/**
+ * How long a prime waits on the catalog unless the caller says otherwise. A
+ * caller that joins a prime already in flight inherits that prime's timeout, so
+ * this is also the longest a turn can be held (`awaitLiveModelsForTurn`).
+ */
+export const LIVE_MODELS_PRIME_TIMEOUT_MS = 5_000;
 const liveModels = new Map<string, readonly string[]>();
 const liveToolCalling = new Map<string, ReadonlySet<string>>();
 const pendingLiveModels = new Map<string, Promise<void>>();
@@ -249,7 +255,9 @@ export function primeLiveModels(
       }),
     );
   };
-  const run = fetchModels(providerConfig, apiKey, { timeoutMs: options.timeoutMs })
+  const run = fetchModels(providerConfig, apiKey, {
+    timeoutMs: options.timeoutMs ?? LIVE_MODELS_PRIME_TIMEOUT_MS,
+  })
     .then((result) => {
       if (result.source === 'live') {
         liveModels.set(providerId, result.models);
@@ -264,6 +272,46 @@ export function primeLiveModels(
     .finally(() => pendingLiveModels.delete(providerId));
   pendingLiveModels.set(providerId, run);
   return run;
+}
+
+/**
+ * Hold a turn until the provider's live catalog has settled, so the turn picks
+ * its tool protocol from the catalog instead of the cold-cache denial. Joins a
+ * prime already in flight (the REPL and inline TUI start one in the background)
+ * or starts one; resolves at once for providers without a live catalog, when
+ * the catalog is cached, and inside the retry window after a failure.
+ *
+ * A cancelled turn stops waiting immediately. The fetch itself is shared across
+ * turns and is left running, so the next turn finds the catalog cached.
+ */
+export async function awaitLiveModelsForTurn(
+  providerConfig: ProviderConfig,
+  apiKey: string | undefined,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (!LIVE_MODEL_PROVIDERS.has(providerConfig.id) || signal?.aborted) return;
+  const prime = primeLiveModels(providerConfig, apiKey);
+  if (!signal) return prime;
+  let onAbort: (() => void) | undefined;
+  const cancelled = new Promise<'cancelled'>((resolve) => {
+    onAbort = () => resolve('cancelled');
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+  try {
+    const outcome = await Promise.race([prime, cancelled]);
+    if (outcome === 'cancelled') {
+      // stderr: CLI stdout is reserved for user output and --json payloads.
+      console.error(
+        JSON.stringify({
+          level: 'info',
+          event: 'live_models_wait_cancelled',
+          provider: providerConfig.id,
+        }),
+      );
+    }
+  } finally {
+    if (onAbort) signal.removeEventListener('abort', onAbort);
+  }
 }
 
 /** Models the fetched live catalog marks as supporting native tool calls, if it has been fetched. */
