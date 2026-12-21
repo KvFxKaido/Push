@@ -867,6 +867,69 @@ describe('runLeadKernelTurn — leadMode run of the shared kernel', needsLoopbac
     });
   });
 
+  it('stops re-asking for completion evidence after two tries, without growing the round cap', async () => {
+    await withTempWorkspace(async (cwd) => {
+      // A model that keeps giving the same evidence-free reply. Uncapped, the
+      // policy bounced it every round, and the adaptive harness read the
+      // error-free rounds as healthy progress and grew the cap to 200.
+      const server = await startSequencedProviderServer([{ tokens: ['Task is done.'] }]);
+      try {
+        const emitted = [];
+        const result = await runLeadKernelTurn(
+          makeState(cwd),
+          makeProviderConfig(server.url),
+          'mock-key',
+          'Fix notes.txt',
+          5,
+          { emit: (event) => emitted.push(event) },
+        );
+
+        assert.equal(server.requests.length, 3, 'two re-asks, then the reply is accepted');
+        assert.equal(result.outcome, 'success');
+        assert.ok(result.finalAssistantText.includes('Task is done.'));
+        assert.deepEqual(
+          emitted.filter((e) => e.type === 'harness.adaptation'),
+          [],
+          'the round cap grew with no tool work done',
+        );
+      } finally {
+        await server.stop();
+      }
+    });
+  });
+
+  it('still grows the round cap near the ceiling when tools have run', async () => {
+    await withTempWorkspace(async (cwd) => {
+      await fs.writeFile(path.join(cwd, 'notes.txt'), 'growth-sentinel', 'utf8');
+      const call = (tool, args) => '```json\n' + JSON.stringify({ tool, args }) + '\n```';
+      const server = await startSequencedProviderServer([
+        { tokens: [call('read_file', { path: 'notes.txt' })] },
+        { tokens: [call('list_dir', { path: '.' })] },
+        { tokens: [call('search_files', { pattern: 'growth-sentinel' })] },
+        { tokens: ['I read the notes.txt file: it says growth-sentinel.'] },
+      ]);
+      try {
+        const emitted = [];
+        const result = await runLeadKernelTurn(
+          makeState(cwd),
+          makeProviderConfig(server.url),
+          'mock-key',
+          'What does notes.txt say?',
+          5,
+          { emit: (event) => emitted.push(event) },
+        );
+
+        assert.equal(result.outcome, 'success');
+        const adaptations = emitted.filter((e) => e.type === 'harness.adaptation');
+        assert.equal(adaptations.length, 1);
+        assert.equal(adaptations[0].payload.fromMaxRounds, 5);
+        assert.equal(adaptations[0].payload.toMaxRounds, 20);
+      } finally {
+        await server.stop();
+      }
+    });
+  });
+
   it('surfaces a max_rounds outcome when the round cap is hit (headless parity, #942)', async () => {
     await withTempWorkspace(async (cwd) => {
       // Round 0 emits a non-terminal state-update tool call so the kernel does

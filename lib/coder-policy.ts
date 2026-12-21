@@ -84,7 +84,11 @@ export interface CoderRuntimePolicy {
 }
 
 export interface CoderPolicyEvent {
-  event: 'coder_trailing_intent_nudged' | 'coder_trailing_intent_cap_exhausted';
+  event:
+    | 'coder_trailing_intent_nudged'
+    | 'coder_trailing_intent_cap_exhausted'
+    | 'coder_incomplete_completion_nudged'
+    | 'coder_incomplete_completion_cap_exhausted';
   round: number;
   allowedRepo?: string;
   nudgeCount?: number;
@@ -119,6 +123,15 @@ interface MutationFailureEntry {
   file: string;
   count: number;
 }
+
+/**
+ * Cap on consecutive "completion claimed without evidence" re-asks. A model
+ * that answers the re-ask with the same kind of reply would otherwise be
+ * bounced every round until the round limit. After the cap the reply is
+ * accepted as given. A tool result in between resets the count: the model did
+ * something, so a later unsupported claim is a fresh one.
+ */
+export const MAX_INCOMPLETE_COMPLETION_NUDGES = 2;
 
 const MAX_CONSECUTIVE_MUTATION_FAILURES = 3;
 const MAX_CONSECUTIVE_DRIFT_ROUNDS = 2;
@@ -241,6 +254,7 @@ function halt(
 export function createCoderPolicy(options: CreateCoderPolicyOptions = {}): CoderRuntimePolicy {
   let consecutiveDriftRounds = 0;
   let trailingIntentNudges = 0;
+  let incompleteCompletionNudges = 0;
   const mutationFailures = new Map<string, MutationFailureEntry>();
   let mutationsSinceVerification = 0;
 
@@ -371,6 +385,22 @@ export function createCoderPolicy(options: CreateCoderPolicyOptions = {}): Coder
           trimmed.length > 50;
 
         if (!hasArtifactEvidence && !hasBlockedReport && trimmed.length < 200) {
+          if (incompleteCompletionNudges >= MAX_INCOMPLETE_COMPLETION_NUDGES) {
+            options.onEvent?.({
+              event: 'coder_incomplete_completion_cap_exhausted',
+              round: ctx.round,
+              allowedRepo: ctx.allowedRepo,
+              maxNudges: MAX_INCOMPLETE_COMPLETION_NUDGES,
+            });
+            return null;
+          }
+          incompleteCompletionNudges += 1;
+          options.onEvent?.({
+            event: 'coder_incomplete_completion_nudged',
+            round: ctx.round,
+            allowedRepo: ctx.allowedRepo,
+            nudgeCount: incompleteCompletionNudges,
+          });
           return inject(
             'incomplete_completion',
             'after_model',
@@ -392,6 +422,7 @@ export function createCoderPolicy(options: CreateCoderPolicyOptions = {}): Coder
     },
 
     async evaluateAfterTool(toolName, args, _resultText, hasError, ctx) {
+      incompleteCompletionNudges = 0;
       if (!hasError) {
         if (VERIFICATION_TOOLS.has(toolName)) mutationsSinceVerification = 0;
         if (

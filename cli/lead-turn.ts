@@ -938,11 +938,16 @@ export async function runLeadKernelTurn(
       : { kind: 'halt', summary: result.summary };
   }
 
+  // Whether a tool has run since the adaptive round cap last grew. Growth is
+  // withheld without it (see `adaptMaxRounds` below and cli/harness-adaptation.ts).
+  let toolWorkSinceGrowth = false;
+
   async function applyAfterToolPolicy(
     result: CoderToolExecResult,
     rawCall: CliToolCall,
   ): Promise<CoderToolExecResult> {
     if (result.kind !== 'executed') return result;
+    toolWorkSinceGrowth = true;
     const policyResult = await coderPolicy.evaluateAfterTool(
       rawCall.tool,
       rawCall.args ?? {},
@@ -1350,7 +1355,9 @@ export async function runLeadKernelTurn(
               const adaptation = computeAdaptation(adaptationMetricsKey, currentMaxRounds, {
                 currentRound: round,
                 maxAllowedRounds: MAX_ALLOWED_ROUNDS,
+                toolWorkSinceGrowth,
               });
+              if (adaptation.adjustedMaxRounds > currentMaxRounds) toolWorkSinceGrowth = false;
               if (adaptation.wasAdapted) {
                 const payload = {
                   round,

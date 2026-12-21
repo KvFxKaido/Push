@@ -4,6 +4,7 @@ import {
   createCoderPolicy,
   detectCognitiveDrift,
   formatCoderPolicyEvent,
+  MAX_INCOMPLETE_COMPLETION_NUDGES,
   isVerificationPhase,
   resolveCoderCompletionGuard,
   VERIFICATION_COMMAND_PATTERN,
@@ -139,6 +140,45 @@ describe('Coder policy completion grounding', () => {
       code: 'incomplete_completion',
       runtimeIntervention: { mode: 'steer', reason: 'incomplete_completion' },
     });
+  });
+
+  it('stops re-asking after the cap and accepts the reply, with an event', async () => {
+    const onEvent = vi.fn();
+    const policy = createCoderPolicy({ onEvent });
+    const reply = 'Task is done. Everything looks good.';
+    for (let round = 0; round < MAX_INCOMPLETE_COMPLETION_NUDGES; round += 1) {
+      const result = await policy.evaluateAfterModel(reply, [], makeCtx({ round }));
+      expect(result?.code).toBe('incomplete_completion');
+    }
+    const capped = await policy.evaluateAfterModel(
+      reply,
+      [],
+      makeCtx({ round: MAX_INCOMPLETE_COMPLETION_NUDGES }),
+    );
+    expect(capped).toBeNull();
+    expect(onEvent).toHaveBeenLastCalledWith({
+      event: 'coder_incomplete_completion_cap_exhausted',
+      round: MAX_INCOMPLETE_COMPLETION_NUDGES,
+      allowedRepo: 'owner/repo',
+      maxNudges: MAX_INCOMPLETE_COMPLETION_NUDGES,
+    });
+  });
+
+  it('counts re-asks again after the model has run a tool', async () => {
+    const policy = createCoderPolicy();
+    const reply = 'Task is done. Everything looks good.';
+    for (let round = 0; round < MAX_INCOMPLETE_COMPLETION_NUDGES; round += 1) {
+      await policy.evaluateAfterModel(reply, [], makeCtx({ round }));
+    }
+    await policy.evaluateAfterTool(
+      'sandbox_read_file',
+      { path: '/workspace/a.ts' },
+      'ok',
+      false,
+      makeCtx(),
+    );
+    const result = await policy.evaluateAfterModel(reply, [], makeCtx());
+    expect(result?.code).toBe('incomplete_completion');
   });
 
   it('does not trust a verification verb as its own evidence', async () => {
