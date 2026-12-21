@@ -93,6 +93,111 @@ describe('read_symbols', () => {
   });
 });
 
+describe('read_symbol on Kotlin and Java', () => {
+  let tmpDir;
+
+  const KOTLIN = [
+    'package com.example',
+    '',
+    'internal object WirelessAdbFix {',
+    '    private const val TAG = "fix"',
+    '',
+    '    fun hasSavedPairing(context: Context): Boolean {',
+    '        return prefs(context).contains(KEY)',
+    '    }',
+    '',
+    '    private suspend fun <T> retry(block: suspend () -> T): T {',
+    '        return block()',
+    '    }',
+    '',
+    '    override fun toString(): String = TAG',
+    '',
+    '    fun String.shout(): String = uppercase()',
+    '}',
+    '',
+    'data class Pairing(val host: String)',
+    '',
+    'sealed interface Outcome',
+    '',
+    'enum class Mode { ON, OFF }',
+  ].join('\n');
+
+  const JAVA = [
+    'public final class Revive {',
+    '    private static final int LIMIT = 3;',
+    '',
+    '    public static boolean shouldRevive(int attempts) {',
+    '        return attempts < LIMIT;',
+    '    }',
+    '',
+    '    @Override',
+    '    protected void onStart() {',
+    '        super.onStart();',
+    '    }',
+    '}',
+  ].join('\n');
+
+  const symbol = (file, name) =>
+    executeToolCall({ tool: 'read_symbol', args: { path: file, symbol: name } }, tmpDir);
+
+  beforeEach(async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'push-symbols-jvm-'));
+    await fs.writeFile(path.join(tmpDir, 'Fix.kt'), KOTLIN, 'utf8');
+    await fs.writeFile(path.join(tmpDir, 'Revive.java'), JAVA, 'utf8');
+  });
+
+  afterEach(async () => {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  it('reads a Kotlin fun nested in an object, and stops at the next member', async () => {
+    const result = await symbol('Fix.kt', 'hasSavedPairing');
+    assert.equal(result.ok, true, result.text);
+    assert.ok(result.text.includes('prefs(context).contains(KEY)'));
+    assert.ok(!result.text.includes('retry'), 'ran past the end of the function');
+  });
+
+  it('accepts a qualified name by its last segment', async () => {
+    const result = await symbol('Fix.kt', 'WirelessAdbFix.hasSavedPairing');
+    assert.equal(result.ok, true, result.text);
+    assert.ok(result.text.includes('prefs(context).contains(KEY)'));
+  });
+
+  it('reads Kotlin funs with modifiers, type parameters and receivers', async () => {
+    for (const name of ['retry', 'toString', 'shout']) {
+      const result = await symbol('Fix.kt', name);
+      assert.equal(result.ok, true, `${name}: ${result.text}`);
+    }
+  });
+
+  it('reads Kotlin objects and modified classes and interfaces', async () => {
+    for (const name of ['WirelessAdbFix', 'Pairing', 'Outcome', 'Mode']) {
+      const result = await symbol('Fix.kt', name);
+      assert.equal(result.ok, true, `${name}: ${result.text}`);
+    }
+  });
+
+  it('reads Java classes and methods', async () => {
+    for (const name of ['Revive', 'shouldRevive', 'onStart']) {
+      const result = await symbol('Revive.java', name);
+      assert.equal(result.ok, true, `${name}: ${result.text}`);
+    }
+    const method = await symbol('Revive.java', 'shouldRevive');
+    assert.ok(method.text.includes('attempts < LIMIT'));
+    assert.ok(!method.text.includes('onStart'), 'ran past the end of the method');
+  });
+
+  it('does not treat Java statements as declarations', async () => {
+    const listing = await executeToolCall(
+      { tool: 'read_symbols', args: { path: 'Revive.java' } },
+      tmpDir,
+    );
+    assert.ok(!listing.text.includes('return attempts'), listing.text);
+    assert.ok(!listing.text.includes('super.onStart'), listing.text);
+    assert.ok(!listing.text.includes('LIMIT = 3'), listing.text);
+  });
+});
+
 // ─── git_status ──────────────────────────────────────────────────
 
 describe('git_status', () => {

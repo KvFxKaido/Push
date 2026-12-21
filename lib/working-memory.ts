@@ -397,7 +397,40 @@ export function shouldInjectCoderStateOnToolResult(
  * Returns the parsed update or null if no valid call is found.
  */
 export function detectUpdateStateCall(text: string): CoderWorkingMemoryUpdate | null {
-  return detectToolFromText<CoderWorkingMemoryUpdate>(text, (parsed: unknown) => {
+  return detectToolFromText<CoderWorkingMemoryUpdate>(text, parseUpdateStateCall);
+}
+
+export const UPDATE_STATE_TOOL_NAME = 'coder_update_state';
+
+export function isUpdateStateToolName(name: string): boolean {
+  return name.trim() === UPDATE_STATE_TOOL_NAME;
+}
+
+/**
+ * Every coder_update_state call in one model round, in order: the one found in
+ * the response text (if any), then each made as a native tool call. A
+ * native-tool model calls it as a function, so those never appear in the text
+ * `detectUpdateStateCall` scans. Callers apply the updates one after another,
+ * which keeps additive lists from separate calls. A native call with no usable
+ * fields still yields an (empty) update, so the kernel acknowledges it instead
+ * of passing it to an executor that doesn't know the tool.
+ */
+export function detectStateUpdateCalls(
+  text: string,
+  nativeCalls: readonly { name: string; args: unknown }[],
+): CoderWorkingMemoryUpdate[] {
+  const updates: CoderWorkingMemoryUpdate[] = [];
+  const fromText = detectUpdateStateCall(text);
+  if (fromText) updates.push(fromText);
+  for (const call of nativeCalls) {
+    if (!isUpdateStateToolName(call.name)) continue;
+    updates.push(parseUpdateStateCall({ tool: UPDATE_STATE_TOOL_NAME, args: call.args }) ?? {});
+  }
+  return updates;
+}
+
+function parseUpdateStateCall(parsed: unknown): CoderWorkingMemoryUpdate | null {
+  {
     const obj = asRecord(parsed);
     if (obj?.tool === 'coder_update_state') {
       const args = asRecord(obj.args) || obj;
@@ -449,5 +482,5 @@ export function detectUpdateStateCall(text: string): CoderWorkingMemoryUpdate | 
       return state;
     }
     return null;
-  });
+  }
 }

@@ -246,6 +246,32 @@ const SYMBOL_PATTERNS = [
   { pat: /^\s*func\s+(\w+)/, kind: 'function', nameGroup: 1 },
   { pat: /^\s*type\s+(\w+)/, kind: 'type', nameGroup: 1 },
   { pat: /^\s*(export\s+)?interface\s+(\w+)/, kind: 'interface', nameGroup: 2 },
+  // Kotlin: `fun`, with any modifiers, type parameters and an extension receiver.
+  {
+    pat: /^\s*(?:(?:public|private|protected|internal|override|open|abstract|final|suspend|inline|operator|infix|tailrec|external|actual|expect)\s+)*fun\s+(?:<[^>]+>\s+)?(?:[\w.<>?]+\.)?(\w+)\s*[(<]/,
+    kind: 'function',
+    nameGroup: 1,
+  },
+  // Kotlin and Java type declarations with modifiers (`data class`, `internal
+  // object`, `public final class`, `enum class`). An anonymous `companion
+  // object {` has no name and does not match.
+  {
+    pat: /^\s*(?:(?:public|private|protected|internal|abstract|final|open|sealed|data|inner|value|annotation|static|actual|expect|enum)\s+)*(?:class|object|enum)\s+(\w+)/,
+    kind: 'class',
+    nameGroup: 1,
+  },
+  {
+    pat: /^\s*(?:(?:public|private|protected|internal|abstract|sealed|fun|static|actual|expect)\s+)+interface\s+(\w+)/,
+    kind: 'interface',
+    nameGroup: 1,
+  },
+  // Java methods. At least one modifier is required, so statements such as
+  // `return foo(x);` or `int n = f();` are not read as declarations.
+  {
+    pat: /^\s*(?:(?:public|private|protected|static|final|abstract|synchronized|native|default)\s+)+(?:<[^>]+>\s+)?[\w.<>[\],?]+\s+(\w+)\s*\(/,
+    kind: 'function',
+    nameGroup: 1,
+  },
 ];
 
 const EXEC_SESSIONS = new Map();
@@ -1371,9 +1397,16 @@ function clamp(value, min, max) {
 // See docs/decisions/Tool-Call Parser Convergence Gap.md for the full
 // four-layer analysis.
 import { createToolDispatcher, PASS_THROUGH_CLI_SOURCE } from '../lib/tool-dispatch.js';
+import { getCliToolArgSchema } from './tool-function-schemas.js';
 import type { NativeToolCall } from '../lib/provider-contract.js';
 
-const cliToolDispatcher = createToolDispatcher([PASS_THROUGH_CLI_SOURCE]);
+// Argument checks run against the CLI's own schemas: its local tools share
+// names with GitHub-shaped tools in the shared registry (`read_file` there is
+// `repo_read(repo, path)`), which reported every local read as missing `repo`.
+// A name the CLI protocol doesn't list (GitHub tools) keeps the registry check.
+const cliToolDispatcher = createToolDispatcher([PASS_THROUGH_CLI_SOURCE], {
+  resolveArgSchema: (toolName) => getCliToolArgSchema(toolName),
+});
 
 export function detectAllToolCalls(text: string): {
   calls: { tool: string; args: Record<string, unknown> }[];
@@ -3721,7 +3754,11 @@ async function executeToolCallUnredacted(call, workspaceRoot, options = {}) {
         });
 
         // Find the target symbol
-        const targetIdx = symbolStarts.findIndex((s) => s.name === symbolName);
+        // A qualified name (`Outer.member`) falls back to its last segment.
+        const exactIdx = symbolStarts.findIndex((s) => s.name === symbolName);
+        const lastSegment = symbolName.split('.').pop() ?? symbolName;
+        const targetIdx =
+          exactIdx !== -1 ? exactIdx : symbolStarts.findIndex((s) => s.name === lastSegment);
         if (targetIdx === -1) {
           const available = symbolStarts
             .map((s) => s.name)

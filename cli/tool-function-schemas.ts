@@ -129,6 +129,21 @@ export function getCliNativeToolSchemas(options: CliToolSchemaOptions = {}): Too
   ];
 }
 
+let cliSchemasByName: Map<string, ToolFunctionSchema> | null = null;
+
+/**
+ * The CLI's own schema for a local tool, by the name the protocol lists it
+ * under, or null for a name the CLI protocol doesn't define. Used to check a
+ * detected call's arguments (`cli/tools.ts`).
+ */
+export function getCliToolArgSchema(toolName: string): ToolFunctionSchema | null {
+  if (!cliSchemasByName) {
+    if (!fullCliSchemas) fullCliSchemas = parseProtocolSchemas(TOOL_PROTOCOL);
+    cliSchemasByName = new Map(fullCliSchemas.map((schema) => [schema.name, schema]));
+  }
+  return cliSchemasByName.get(toolName.trim()) ?? null;
+}
+
 export function getCliReadOnlyNativeToolSchemas(): ToolFunctionSchema[] {
   if (!readOnlyCliSchemas) readOnlyCliSchemas = parseProtocolSchemas(READ_ONLY_TOOL_PROTOCOL);
   return readOnlyCliSchemas;
