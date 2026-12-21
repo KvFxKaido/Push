@@ -371,7 +371,7 @@ import type {
 } from './working-memory.js';
 import {
   applyObservationUpdates,
-  detectNativeUpdateStateCall,
+  detectStateUpdateCalls,
   detectUpdateStateCall,
   formatCoderState,
   formatCoderStateDiff,
@@ -2506,11 +2506,54 @@ export async function runCoderAgent<TCall, TCard extends ToolCard = ToolCard>(
       }
     };
 
+    // This round's coder_update_state calls: one from the response text and any
+    // made as native tool calls. Each is applied in order, so additive lists
+    // (filesTouched, errorsEncountered, observations) accumulate across them.
+    const stateUpdates = detectStateUpdateCalls(accumulated, nativeToolCalls);
+    const applyStateUpdates = (): void => {
+      for (const stateUpdate of stateUpdates) {
+        if (stateUpdate.plan !== undefined) workingMemory.plan = stateUpdate.plan;
+        if (stateUpdate.openTasks) workingMemory.openTasks = stateUpdate.openTasks;
+        if (stateUpdate.filesTouched)
+          workingMemory.filesTouched = [
+            ...new Set([...(workingMemory.filesTouched || []), ...stateUpdate.filesTouched]),
+          ];
+        if (stateUpdate.assumptions) workingMemory.assumptions = stateUpdate.assumptions;
+        if (stateUpdate.errorsEncountered)
+          workingMemory.errorsEncountered = [
+            ...new Set([
+              ...(workingMemory.errorsEncountered || []),
+              ...stateUpdate.errorsEncountered,
+            ]),
+          ];
+        if (stateUpdate.currentPhase !== undefined) {
+          workingMemory.currentPhase = stateUpdate.currentPhase;
+        }
+        if (stateUpdate.completedPhases)
+          workingMemory.completedPhases = stateUpdate.completedPhases;
+        if (stateUpdate.observations) {
+          workingMemory.observations = applyObservationUpdates(
+            workingMemory.observations,
+            stateUpdate.observations,
+            round,
+          );
+        }
+      }
+      // Notify caller of latest working memory state (for checkpoint capture)
+      callbacks.onWorkingMemoryUpdate?.(workingMemory);
+    };
+
     if (batchTotal >= 2) {
       if (callbacks.signal?.aborted) {
         finishRound('aborted');
         throw new DOMException('Coder cancelled by user.', 'AbortError');
       }
+      // A state update sent with a batch is applied here: this branch ends the
+      // round before the single-call path below would see it. The phase-reset
+      // logic stays on that path (a reset mid-batch would drop the batch's
+      // results), and `lastPhaseForReset` is left alone so a later update can
+      // still trigger it.
+      if (stateUpdates.length > 0) applyStateUpdates();
       emitToolProse();
       const { toolUses, toolUseIdByCall } = createToolUseSidecars([
         ...parallelCalls,
@@ -2827,37 +2870,17 @@ export async function runCoderAgent<TCall, TCard extends ToolCard = ToolCard>(
     }
 
     // Check for coder_update_state (working memory update) — process before tool detection
-    const stateUpdate =
-      detectUpdateStateCall(accumulated) ?? detectNativeUpdateStateCall(nativeToolCalls);
+    const stateUpdate: Pick<CoderWorkingMemoryUpdate, 'currentPhase'> | null =
+      stateUpdates.length > 0
+        ? {
+            currentPhase: stateUpdates.reduce<string | undefined>(
+              (phase, update) => update.currentPhase ?? phase,
+              undefined,
+            ),
+          }
+        : null;
     if (stateUpdate) {
-      if (stateUpdate.plan !== undefined) workingMemory.plan = stateUpdate.plan;
-      if (stateUpdate.openTasks) workingMemory.openTasks = stateUpdate.openTasks;
-      if (stateUpdate.filesTouched)
-        workingMemory.filesTouched = [
-          ...new Set([...(workingMemory.filesTouched || []), ...stateUpdate.filesTouched]),
-        ];
-      if (stateUpdate.assumptions) workingMemory.assumptions = stateUpdate.assumptions;
-      if (stateUpdate.errorsEncountered)
-        workingMemory.errorsEncountered = [
-          ...new Set([
-            ...(workingMemory.errorsEncountered || []),
-            ...stateUpdate.errorsEncountered,
-          ]),
-        ];
-      if (stateUpdate.currentPhase !== undefined) {
-        workingMemory.currentPhase = stateUpdate.currentPhase;
-      }
-      if (stateUpdate.completedPhases) workingMemory.completedPhases = stateUpdate.completedPhases;
-      if (stateUpdate.observations) {
-        workingMemory.observations = applyObservationUpdates(
-          workingMemory.observations,
-          stateUpdate.observations,
-          round,
-        );
-      }
-
-      // Notify caller of latest working memory state (for checkpoint capture)
-      callbacks.onWorkingMemoryUpdate?.(workingMemory);
+      applyStateUpdates();
 
       // --- Context Reset on Phase Transition ---
       if (

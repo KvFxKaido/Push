@@ -407,22 +407,26 @@ export function isUpdateStateToolName(name: string): boolean {
 }
 
 /**
- * Detect coder_update_state among a round's native tool calls. A native-tool
- * model calls it as a function, so it never appears in the response text that
- * `detectUpdateStateCall` scans. Several calls in one round merge in order. A
- * call with no usable fields still returns an (empty) update, so the kernel
- * acknowledges it instead of passing it to an executor that doesn't know it.
+ * Every coder_update_state call in one model round, in order: the one found in
+ * the response text (if any), then each made as a native tool call. A
+ * native-tool model calls it as a function, so those never appear in the text
+ * `detectUpdateStateCall` scans. Callers apply the updates one after another,
+ * which keeps additive lists from separate calls. A native call with no usable
+ * fields still yields an (empty) update, so the kernel acknowledges it instead
+ * of passing it to an executor that doesn't know the tool.
  */
-export function detectNativeUpdateStateCall(
+export function detectStateUpdateCalls(
+  text: string,
   nativeCalls: readonly { name: string; args: unknown }[],
-): CoderWorkingMemoryUpdate | null {
-  let merged: CoderWorkingMemoryUpdate | null = null;
+): CoderWorkingMemoryUpdate[] {
+  const updates: CoderWorkingMemoryUpdate[] = [];
+  const fromText = detectUpdateStateCall(text);
+  if (fromText) updates.push(fromText);
   for (const call of nativeCalls) {
     if (!isUpdateStateToolName(call.name)) continue;
-    const update = parseUpdateStateCall({ tool: UPDATE_STATE_TOOL_NAME, args: call.args });
-    merged = { ...(merged ?? {}), ...(update ?? {}) };
+    updates.push(parseUpdateStateCall({ tool: UPDATE_STATE_TOOL_NAME, args: call.args }) ?? {});
   }
-  return merged;
+  return updates;
 }
 
 function parseUpdateStateCall(parsed: unknown): CoderWorkingMemoryUpdate | null {

@@ -2100,3 +2100,91 @@ describe('runCoderAgent — tool render payload (`card`) on tool.execution_compl
     expect(wire).toContain('typecheck failed with 1 error');
   });
 });
+
+describe('runCoderAgent — native coder_update_state calls', () => {
+  const NATIVE_TOOLS: ToolFunctionSchema[] = [
+    { name: 'sandbox_read_file', description: 'Read a file', input_schema: { type: 'object' } },
+  ];
+  const tagAll: NonNullable<CoderAgentOptions<Call>['detectNativeToolCalls']> = (calls) => ({
+    readOnly: calls.map((c) => ({
+      call: { tool: c.name, args: c.args as Record<string, unknown> },
+    })),
+    sideEffects: [],
+    fileMutations: [],
+    extraMutations: [],
+    droppedCandidates: [],
+  });
+  const done = [
+    { type: 'text_delta', text: 'I reviewed the README.md file and summarized it.' },
+    { type: 'done', finishReason: 'stop' },
+  ] as PushStreamEvent[];
+
+  async function run(firstRound: PushStreamEvent[]) {
+    const { stream } = makePushStream([firstRound, done]);
+    const toolExec = vi.fn(async () => ({ kind: 'executed' as const, resultText: 'contents' }));
+    const snapshots: unknown[] = [];
+    await runCoderAgent(
+      {
+        ...baseCoderOptions({ stream, toolExec, evaluateAfterModel: async () => null }),
+        nativeToolSchemas: NATIVE_TOOLS,
+        detectNativeToolCalls: tagAll,
+      },
+      {
+        onStatus: () => {},
+        onWorkingMemoryUpdate: (memory) => snapshots.push(structuredClone(memory)),
+      },
+    );
+    return { toolExec, last: snapshots[snapshots.length - 1] as Record<string, unknown> };
+  }
+
+  it('applies a state update sent in the same round as a batch of tool calls', async () => {
+    const { toolExec, last } = await run([
+      {
+        type: 'native_tool_call',
+        call: { id: 's', name: 'coder_update_state', args: { plan: 'batch-plan' } },
+      },
+      {
+        type: 'native_tool_call',
+        call: { id: 'a', name: 'sandbox_read_file', args: { path: 'a.md' } },
+      },
+      {
+        type: 'native_tool_call',
+        call: { id: 'b', name: 'sandbox_read_file', args: { path: 'b.md' } },
+      },
+      { type: 'done', finishReason: 'tool_calls' },
+    ]);
+
+    expect(toolExec).toHaveBeenCalledTimes(2);
+    expect(toolExec.mock.calls.map(([call]) => (call as Call).call.tool)).toEqual([
+      'sandbox_read_file',
+      'sandbox_read_file',
+    ]);
+    expect(last?.plan).toBe('batch-plan');
+  });
+
+  it('applies several state updates in order, keeping additive lists', async () => {
+    const { toolExec, last } = await run([
+      {
+        type: 'native_tool_call',
+        call: {
+          id: 's1',
+          name: 'coder_update_state',
+          args: { plan: 'first', filesTouched: ['a.ts'] },
+        },
+      },
+      {
+        type: 'native_tool_call',
+        call: {
+          id: 's2',
+          name: 'coder_update_state',
+          args: { plan: 'second', filesTouched: ['b.ts'] },
+        },
+      },
+      { type: 'done', finishReason: 'tool_calls' },
+    ]);
+
+    expect(toolExec).not.toHaveBeenCalled();
+    expect(last?.plan).toBe('second');
+    expect(last?.filesTouched).toEqual(['a.ts', 'b.ts']);
+  });
+});
