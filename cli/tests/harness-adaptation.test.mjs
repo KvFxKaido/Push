@@ -221,6 +221,25 @@ describe('computeAdaptation — Rule 3 (growth)', () => {
     assert.match(result.reasons[0], /Extend max rounds/);
   });
 
+  it('does not extend when no tool has run since the last extension', () => {
+    const result = computeAdaptation(S, 30, {
+      currentRound: 28,
+      maxAllowedRounds: 200,
+      toolWorkSinceGrowth: false,
+    });
+    assert.equal(result.wasAdapted, false);
+    assert.equal(result.adjustedMaxRounds, 30);
+  });
+
+  it('extends when a tool has run since the last extension', () => {
+    const result = computeAdaptation(S, 30, {
+      currentRound: 28,
+      maxAllowedRounds: 200,
+      toolWorkSinceGrowth: true,
+    });
+    assert.equal(result.adjustedMaxRounds, 45);
+  });
+
   it('does not extend when the agent is far from the ceiling', () => {
     const result = computeAdaptation(S, 30, { currentRound: 10, maxAllowedRounds: 200 });
     assert.equal(result.wasAdapted, false);

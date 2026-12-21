@@ -82,7 +82,8 @@ export const THRESHOLDS = {
 } as const;
 
 // Rule 3 (growth) tuning. When the agent reaches within GROWTH_TRIGGER_MARGIN
-// rounds of the current ceiling with healthy signals, grant GROWTH_INCREMENT
+// rounds of the current ceiling with healthy signals, and has run a tool since
+// the last grant (when the caller tracks that), grant GROWTH_INCREMENT
 // more rounds (capped at the caller's maxAllowedRounds). Self-limiting: each
 // grant pushes the ceiling away, so it only re-fires once the agent has worked
 // back up to the new margin.
@@ -94,6 +95,14 @@ export interface AdaptationOptions {
   currentRound?: number;
   /** Absolute ceiling the budget may grow to. Required to enable growth. */
   maxAllowedRounds?: number;
+  /**
+   * Whether a tool has run since the budget was last extended (or since the
+   * turn began). `false` withholds growth: rounds with no malformed calls and
+   * no edit errors are not progress on their own, and a model stuck repeating
+   * a text reply produces exactly those. Omitted means "not tracked", which
+   * keeps growth available to callers that don't supply it.
+   */
+  toolWorkSinceGrowth?: boolean;
 }
 
 export function collectAdaptationSignals(sessionId: string): AdaptationSignals {
@@ -172,10 +181,11 @@ export function computeAdaptation(
   // the escalation thresholds. So a session that has ever tripped a reduction —
   // or is currently breaching a threshold — never grows; sub-threshold noise
   // (e.g. 1–2 malformed calls) still allows growth.
-  const { currentRound, maxAllowedRounds } = options ?? {};
+  const { currentRound, maxAllowedRounds, toolWorkSinceGrowth } = options ?? {};
   if (
     currentRound !== undefined &&
     maxAllowedRounds !== undefined &&
+    toolWorkSinceGrowth !== false &&
     !state.malformedRuleApplied &&
     !state.editErrorRuleApplied &&
     signals.malformedCallCount < THRESHOLDS.MALFORMED_CALL_ESCALATION &&
