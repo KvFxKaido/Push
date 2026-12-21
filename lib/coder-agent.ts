@@ -68,7 +68,7 @@ import { buildUserIdentityBlock, type UserProfile } from './user-identity.js';
 import { iteratePushStreamText, asRecord } from './stream-utils.js';
 import { REASONING_HEAVY_FIRST_TOKEN_GRACE_MS } from './reasoning-models.js';
 import { createRunTokenLedger } from './run-cost-budget.js';
-import { estimateTokens } from './context-budget.js';
+import { coderContextSizeLimit, estimateTokens } from './context-budget.js';
 import { detectToolFromText } from './tool-call-parsing.js';
 import { extractToolProse } from './tool-prose.js';
 import { SIZE_BUDGETS } from './size-budgets.js';
@@ -179,7 +179,8 @@ const CODER_CHECKPOINT_CADENCE_ROUNDS = 5;
 // Size limits to prevent 413 errors from provider APIs
 const MAX_TOOL_RESULT_SIZE = SIZE_BUDGETS.toolResultCoder; // tool result cap, ~400 lines/read
 const MAX_AGENTS_MD_SIZE = SIZE_BUDGETS.projectInstructions; // AGENTS.md cap (rationale: lib/size-budgets.ts)
-const MAX_TOTAL_CONTEXT_SIZE = 120_000; // Rough limit for total message content
+// Coder message-content limit for a model with no known window; see coderContextSizeLimit.
+const MAX_TOTAL_CONTEXT_SIZE = 120_000;
 const CODER_STATE_REINJECTION_PRESSURE_PCT = 60;
 const CODER_STATE_REINJECTION_CADENCE_ROUNDS = 6;
 
@@ -442,13 +443,14 @@ export function shouldInjectCoderStateOnToolResult(
   currentRound: number,
   contextChars: number,
   lastInjectionRound: number | null,
+  contextLimit: number = MAX_TOTAL_CONTEXT_SIZE,
 ): boolean {
   return shouldInjectCoderStateFromWorkingMemory(
     current,
     previous,
     currentRound,
     contextChars,
-    MAX_TOTAL_CONTEXT_SIZE,
+    contextLimit,
     lastInjectionRound,
     CODER_STATE_REINJECTION_PRESSURE_PCT,
     CODER_STATE_REINJECTION_CADENCE_ROUNDS,
@@ -1365,6 +1367,7 @@ export async function runCoderAgent<TCall, TCard extends ToolCard = ToolCard>(
   void _sandboxId; // reserved for future use — sandbox ops flow through `toolExec`
 
   const coderModelId = modelId;
+  const coderContextLimit = coderContextSizeLimit(provider, coderModelId);
 
   // Build system prompt using the sectioned builder, layering runtime context
   // on top of the base Coder sections.
@@ -2735,7 +2738,7 @@ export async function runCoderAgent<TCall, TCard extends ToolCard = ToolCard>(
         );
         const coderContextChars = estimateMessagesSize(messages);
         const coderCtxKb = Math.round(coderContextChars / 1024);
-        const coderMetaLine = `[meta] round=${round} ctx=${coderCtxKb}kb/${Math.round(MAX_TOTAL_CONTEXT_SIZE / 1024)}kb`;
+        const coderMetaLine = `[meta] round=${round} ctx=${coderCtxKb}kb/${Math.round(coderContextLimit / 1024)}kb`;
         // Only inject the state diff once per turn (on the final mutation)
         // to avoid flooding the context with duplicate snapshots.
         const shouldInjectState =
@@ -2746,6 +2749,7 @@ export async function runCoderAgent<TCall, TCard extends ToolCard = ToolCard>(
             round,
             coderContextChars,
             lastInjectedStateRound,
+            coderContextLimit,
           );
         const stateBlock = shouldInjectState
           ? `\n${formatCoderStateDiff(workingMemory, lastInjectedState, round)}`
@@ -3195,13 +3199,14 @@ export async function runCoderAgent<TCall, TCard extends ToolCard = ToolCard>(
     const truncatedResult = truncateContent(result.resultText, MAX_TOOL_RESULT_SIZE, 'tool result');
     const coderContextChars = estimateMessagesSize(messages);
     const coderCtxKb = Math.round(coderContextChars / 1024);
-    const coderMetaLine = `[meta] round=${round} ctx=${coderCtxKb}kb/${Math.round(MAX_TOTAL_CONTEXT_SIZE / 1024)}kb`;
+    const coderMetaLine = `[meta] round=${round} ctx=${coderCtxKb}kb/${Math.round(coderContextLimit / 1024)}kb`;
     const shouldInjectState = shouldInjectCoderStateOnToolResult(
       workingMemory,
       lastInjectedState,
       round,
       coderContextChars,
       lastInjectedStateRound,
+      coderContextLimit,
     );
     const stateBlock = shouldInjectState
       ? `\n${formatCoderStateDiff(workingMemory, lastInjectedState, round)}`
@@ -3287,7 +3292,7 @@ export async function runCoderAgent<TCall, TCard extends ToolCard = ToolCard>(
     // CRITICAL: Always preserve the original task (messages[0]) and working memory so
     // the model never loses its purpose — dropping the task caused aimless tool loops.
     const totalSize = estimateMessagesSize(messages);
-    if (totalSize > MAX_TOTAL_CONTEXT_SIZE) {
+    if (totalSize > coderContextLimit) {
       // Keep: task message (index 0) + last (keepCount - 1) messages
       const keepTail = Math.min(8, messages.length - 1);
       const dropStart = 1; // never drop index 0 (the task)
