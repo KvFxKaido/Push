@@ -238,6 +238,33 @@ export function resolveContextWindow(provider?: string, model?: string | null): 
  * fixed divisor. Still conservative (slightly over-estimates) to avoid
  * blowing past real limits.
  */
+/** Coder message-content limit, in chars, for a model whose window is unknown (the old fixed limit). */
+export const CODER_CONTEXT_CHARS_UNKNOWN = 120_000;
+// Every coder round resends the whole context, so a 1M-token window is not filled.
+const CODER_CONTEXT_CHARS_CEILING = 400_000;
+// Smallest limit, so trimming does not churn on tiny windows.
+const CODER_CONTEXT_CHARS_FLOOR = 16_000;
+// A quarter of the window at ~4 chars a token. Even at ~1.5 chars a token (CJK) that is about two thirds of the
+// window, so the limit stays inside it whatever the content.
+const CODER_CONTEXT_WINDOW_SHARE = 0.25;
+const CODER_CONTEXT_CHARS_PER_TOKEN = 4;
+
+/**
+ * Chars of message content the coder keeps before trimming. Scales with the model's resolved window, capped at
+ * 400K; a model with no known window keeps the old 120K.
+ */
+export function coderContextSizeLimit(provider?: string, model?: string | null): number {
+  return coderContextCharsForWindow(resolveContextWindow(provider, model));
+}
+
+export function coderContextCharsForWindow(windowTokens: number | null): number {
+  if (!windowTokens || windowTokens <= 0) return CODER_CONTEXT_CHARS_UNKNOWN;
+  const scaled = Math.floor(
+    windowTokens * CODER_CONTEXT_CHARS_PER_TOKEN * CODER_CONTEXT_WINDOW_SHARE,
+  );
+  return Math.min(CODER_CONTEXT_CHARS_CEILING, Math.max(CODER_CONTEXT_CHARS_FLOOR, scaled));
+}
+
 export function estimateTokens(text: string): number {
   if (typeof text !== 'string' || !text) return 0;
   const len = text.length;
