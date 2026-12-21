@@ -1,6 +1,7 @@
 import process from 'node:process';
 import { getGitHubToolProtocol, getGitHubToolProtocolAsync, TOOL_PROTOCOL } from './tools.js';
 import { makeRunId } from './session-store.js';
+import { awaitLiveModelsForTurn } from './model-catalog.js';
 import {
   buildWorkspaceSnapshot,
   loadProjectInstructions,
@@ -400,6 +401,11 @@ export async function runAssistantTurn(
   maxRounds: number,
   options: RunOptions = {},
 ): Promise<RunResult> {
+  // Workers AI decides native tool calling from its live catalog, which the
+  // REPL and inline TUI only prime in the background. Settle it here, the one
+  // dispatcher every surface shares, before the lead kernel picks a protocol.
+  await awaitLiveModelsForTurn(providerConfig, apiKey, options.signal);
+
   // Mint a stable runId once for the whole turn so consumers keying on runId
   // (event logs, daemon attach clients) see one correlated stream per turn.
   const turnRunId = options.runId ?? makeRunId();
