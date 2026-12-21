@@ -397,7 +397,36 @@ export function shouldInjectCoderStateOnToolResult(
  * Returns the parsed update or null if no valid call is found.
  */
 export function detectUpdateStateCall(text: string): CoderWorkingMemoryUpdate | null {
-  return detectToolFromText<CoderWorkingMemoryUpdate>(text, (parsed: unknown) => {
+  return detectToolFromText<CoderWorkingMemoryUpdate>(text, parseUpdateStateCall);
+}
+
+export const UPDATE_STATE_TOOL_NAME = 'coder_update_state';
+
+export function isUpdateStateToolName(name: string): boolean {
+  return name.trim() === UPDATE_STATE_TOOL_NAME;
+}
+
+/**
+ * Detect coder_update_state among a round's native tool calls. A native-tool
+ * model calls it as a function, so it never appears in the response text that
+ * `detectUpdateStateCall` scans. Several calls in one round merge in order. A
+ * call with no usable fields still returns an (empty) update, so the kernel
+ * acknowledges it instead of passing it to an executor that doesn't know it.
+ */
+export function detectNativeUpdateStateCall(
+  nativeCalls: readonly { name: string; args: unknown }[],
+): CoderWorkingMemoryUpdate | null {
+  let merged: CoderWorkingMemoryUpdate | null = null;
+  for (const call of nativeCalls) {
+    if (!isUpdateStateToolName(call.name)) continue;
+    const update = parseUpdateStateCall({ tool: UPDATE_STATE_TOOL_NAME, args: call.args });
+    merged = { ...(merged ?? {}), ...(update ?? {}) };
+  }
+  return merged;
+}
+
+function parseUpdateStateCall(parsed: unknown): CoderWorkingMemoryUpdate | null {
+  {
     const obj = asRecord(parsed);
     if (obj?.tool === 'coder_update_state') {
       const args = asRecord(obj.args) || obj;
@@ -449,5 +478,5 @@ export function detectUpdateStateCall(text: string): CoderWorkingMemoryUpdate | 
       return state;
     }
     return null;
-  });
+  }
 }

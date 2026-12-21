@@ -371,11 +371,13 @@ import type {
 } from './working-memory.js';
 import {
   applyObservationUpdates,
+  detectNativeUpdateStateCall,
   detectUpdateStateCall,
   formatCoderState,
   formatCoderStateDiff,
   hasCoderState,
   invalidateObservationDependencies,
+  isUpdateStateToolName,
   shouldInjectCoderStateOnToolResult as shouldInjectCoderStateFromWorkingMemory,
 } from './working-memory.js';
 
@@ -2255,7 +2257,9 @@ export async function runCoderAgent<TCall, TCard extends ToolCard = ToolCard>(
     // Check for multiple tool calls (parallel reads + file-mutation batch + optional trailing side-effect)
     const detected =
       nativeToolCalls.length > 0 && detectNativeToolCalls
-        ? detectNativeToolCalls(nativeToolCalls)
+        ? // coder_update_state is working memory, applied by the kernel below;
+          // no executor knows it, so it must not be dispatched as a tool.
+          detectNativeToolCalls(nativeToolCalls.filter((c) => !isUpdateStateToolName(c.name)))
         : detectAllToolCalls(accumulated);
 
     // --- Dropped-candidate guard: the model emitted one or more
@@ -2823,7 +2827,8 @@ export async function runCoderAgent<TCall, TCard extends ToolCard = ToolCard>(
     }
 
     // Check for coder_update_state (working memory update) — process before tool detection
-    const stateUpdate = detectUpdateStateCall(accumulated);
+    const stateUpdate =
+      detectUpdateStateCall(accumulated) ?? detectNativeUpdateStateCall(nativeToolCalls);
     if (stateUpdate) {
       if (stateUpdate.plan !== undefined) workingMemory.plan = stateUpdate.plan;
       if (stateUpdate.openTasks) workingMemory.openTasks = stateUpdate.openTasks;

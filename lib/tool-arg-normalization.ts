@@ -40,7 +40,11 @@
 
 import { getToolSpec } from './tool-registry.js';
 import { toolSpecToFunctionSchema, type ToolSchemaContext } from './tool-function-schemas.js';
-import type { JsonSchemaType, ToolFunctionParameterSchema } from './provider-contract.js';
+import type {
+  JsonSchemaType,
+  ToolFunctionParameterSchema,
+  ToolFunctionSchema,
+} from './provider-contract.js';
 
 /** A value that was safely coerced from the type the model emitted to the type
  *  the schema declares. */
@@ -183,7 +187,18 @@ export function normalizeToolArgs(
     return { args, coercions: [], mismatches: [], changed: false };
   }
 
-  const schema = toolSpecToFunctionSchema(spec, ctx);
+  return normalizeToolArgsAgainstSchema(args, toolSpecToFunctionSchema(spec, ctx));
+}
+
+/**
+ * `normalizeToolArgs` against a schema the caller supplies, for a surface whose
+ * tool names don't resolve to their own contract in the shared registry (the
+ * CLI's local `read_file` is not the registry's `repo_read`).
+ */
+export function normalizeToolArgsAgainstSchema(
+  args: Record<string, unknown>,
+  schema: Pick<ToolFunctionSchema, 'input_schema'>,
+): NormalizeToolArgsResult {
   const { properties, required } = schema.input_schema;
 
   const out: Record<string, unknown> = { ...args };

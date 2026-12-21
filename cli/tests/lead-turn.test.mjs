@@ -398,6 +398,96 @@ describe('runLeadKernelTurn — tool protocol follows the tool channel', needsLo
     }
   });
 
+  it('applies a native coder_update_state call instead of failing it as an unknown tool', async () => {
+    // The native schemas are parsed from the tool protocol, which lists
+    // coder_update_state, so a native-tool model calls it as a function. It is
+    // working memory, handled by the kernel, and must never reach the executor.
+    const requests = [];
+    const sse = (events) =>
+      events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
+    const start = (id) => ({
+      type: 'message_start',
+      message: {
+        id,
+        role: 'assistant',
+        content: [],
+        usage: { input_tokens: 10, output_tokens: 0 },
+      },
+    });
+    const rounds = [
+      sse([
+        start('m1'),
+        {
+          type: 'content_block_start',
+          index: 0,
+          content_block: { type: 'tool_use', id: 'toolu_1', name: 'coder_update_state', input: {} },
+        },
+        {
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'input_json_delta', partial_json: '{"plan":"sentinel-plan"}' },
+        },
+        { type: 'content_block_stop', index: 0 },
+        { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 5 } },
+        { type: 'message_stop' },
+      ]),
+      sse([
+        start('m2'),
+        { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+        {
+          type: 'content_block_delta',
+          index: 0,
+          // Worded to satisfy the completion-evidence policy, which is not under test.
+          delta: {
+            type: 'text_delta',
+            text: 'I reviewed the task: the plan is to read the notes.txt file first.',
+          },
+        },
+        { type: 'content_block_stop', index: 0 },
+        { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 9 } },
+        { type: 'message_stop' },
+      ]),
+    ];
+    const server = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => {
+        body += c;
+      });
+      req.on('end', () => {
+        requests.push(JSON.parse(body));
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.end(rounds[Math.min(requests.length - 1, rounds.length - 1)]);
+      });
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${server.address().port}/anthropic/v1/messages`;
+    try {
+      await withTempWorkspace(async (cwd) => {
+        const state = makeState(cwd, { provider: 'deepseek', model: 'deepseek-flash' });
+        const result = await runLeadKernelTurn(
+          state,
+          { ...PROVIDER_CONFIGS.deepseek, url },
+          'mock-key',
+          'Plan the work.',
+          5,
+          { emit: () => {} },
+        );
+        assert.ok(
+          result.finalAssistantText.includes('read the notes.txt file first'),
+          result.finalAssistantText,
+        );
+        assert.equal(requests.length, 2, `expected two rounds, got ${requests.length}`);
+        const followUp = JSON.stringify(requests[1].messages);
+        assert.ok(!followUp.includes('Unknown tool'), 'the call reached the executor');
+        assert.ok(followUp.includes('State updated'), 'no working-memory acknowledgement');
+        assert.ok(followUp.includes('sentinel-plan'), 'the plan was not applied');
+      });
+    } finally {
+      server.closeAllConnections?.();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
   it('keeps the full catalog for a text-dispatch model', async () => {
     const { text, tools } = await systemPromptFor({ provider: 'ollama', model: 'mock-model' });
     assert.equal(tools.length, 0);

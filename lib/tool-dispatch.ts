@@ -36,8 +36,12 @@ import {
 import { recoverNamespacedToolCalls } from './tool-call-namespaced-recovery.js';
 import { recoverTokenDelimitedToolCalls } from './tool-call-token-recovery.js';
 import { recoverXmlToolCalls } from './tool-call-xml-recovery.js';
-import { logToolArgOutcome, normalizeToolArgs } from './tool-arg-normalization.js';
-import type { NativeToolCall } from './provider-contract.js';
+import {
+  logToolArgOutcome,
+  normalizeToolArgs,
+  normalizeToolArgsAgainstSchema,
+} from './tool-arg-normalization.js';
+import type { NativeToolCall, ToolFunctionSchema } from './provider-contract.js';
 
 /**
  * Result of scanning assistant text for tool calls.
@@ -166,6 +170,12 @@ export interface ToolDispatcherOptions {
    * on the kernel.
    */
   readonly enableInternalRecovery?: boolean;
+  /**
+   * The schema to check a detected call's arguments against, by tool name.
+   * Return null to fall back to the shared registry. The CLI supplies this
+   * because its local tool names collide with GitHub tools in the registry.
+   */
+  readonly resolveArgSchema?: (toolName: string) => ToolFunctionSchema | null;
 }
 
 /**
@@ -216,7 +226,10 @@ export function createToolDispatcher<TCall>(
     // JSON of the wrong contract, which would otherwise reach the executor
     // untouched. Coercions are safe + lossless; non-coercible mismatches are
     // logged (not rejected) so behavior stays lenient and ops gains visibility.
-    const normalized = normalizeToolArgs(parsed.tool, parsed.args);
+    const ownSchema = options.resolveArgSchema?.(parsed.tool) ?? null;
+    const normalized = ownSchema
+      ? normalizeToolArgsAgainstSchema(parsed.args, ownSchema)
+      : normalizeToolArgs(parsed.tool, parsed.args);
     if (normalized.coercions.length > 0 || normalized.mismatches.length > 0) {
       logToolArgOutcome(parsed.tool, normalized);
     }
