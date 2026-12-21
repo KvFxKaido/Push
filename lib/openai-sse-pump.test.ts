@@ -188,6 +188,78 @@ describe('openAISSEPump', () => {
     warnSpy.mockRestore();
   });
 
+  it('takes the real usage from the frame after a zero-usage finish (Workers AI)', async () => {
+    const s = makeStream();
+    const events = collect(openAISSEPump({ body: s.body }));
+
+    s.push(contentFrame('hi'));
+    s.push(finishFrame('stop', { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }));
+    s.push(finishFrame('stop', { prompt_tokens: 32, completion_tokens: 13, total_tokens: 45 }));
+    s.finish();
+
+    expect(await events).toEqual([
+      { type: 'text_delta', text: 'hi' },
+      {
+        type: 'done',
+        finishReason: 'stop',
+        usage: { inputTokens: 32, outputTokens: 13, totalTokens: 45 },
+      },
+    ]);
+  });
+
+  it('takes the total after a finish frame carrying one chunk of usage (Workers AI through AI Gateway)', async () => {
+    const s = makeStream();
+    const events = collect(openAISSEPump({ body: s.body }));
+
+    s.push(finishFrame('length', { prompt_tokens: 0, completion_tokens: 1, total_tokens: 1 }));
+    s.push(finishFrame('length', { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }));
+    s.push(finishFrame('length', { prompt_tokens: 32, completion_tokens: 20, total_tokens: 52 }));
+    s.finish();
+
+    expect(await events).toEqual([
+      {
+        type: 'done',
+        finishReason: 'length',
+        usage: { inputTokens: 32, outputTokens: 20, totalTokens: 52 },
+      },
+    ]);
+  });
+
+  it('keeps the held finish reason when only zero usage ever arrives', async () => {
+    const s = makeStream();
+    const events = collect(openAISSEPump({ body: s.body }));
+
+    s.push(contentFrame('hi'));
+    s.push(finishFrame('length', { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }));
+    s.close();
+
+    expect(await events).toEqual([
+      { type: 'text_delta', text: 'hi' },
+      {
+        type: 'done',
+        finishReason: 'length',
+        usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+      },
+    ]);
+  });
+
+  it('still ends at a finish frame that carries real usage', async () => {
+    const s = makeStream();
+    const events = collect(openAISSEPump({ body: s.body }));
+
+    s.push(finishFrame('stop', { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 }));
+    s.push(contentFrame('ignored'));
+    s.finish();
+
+    expect(await events).toEqual([
+      {
+        type: 'done',
+        finishReason: 'stop',
+        usage: { inputTokens: 5, outputTokens: 2, totalTokens: 7 },
+      },
+    ]);
+  });
+
   it('parses text_delta frames and closes on [DONE]', async () => {
     const s = makeStream();
     const events = collect(openAISSEPump({ body: s.body }));

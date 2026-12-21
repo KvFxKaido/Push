@@ -67,6 +67,10 @@ export function mapOpenAIUsage(usage: {
   };
 }
 
+function isPartialUsage(usage: StreamUsage | undefined): boolean {
+  return !usage || usage.inputTokens === 0;
+}
+
 /** Strip model chat-template control tokens (e.g. `<|start|>`, `<|im_end|>`). */
 export function stripTemplateTokens(text: string): string {
   return text.replace(/<\|[a-z_]+\|>/gi, '');
@@ -195,6 +199,12 @@ export async function* openAISSEPump(opts: OpenAISSEPumpOptions): AsyncIterable<
   let buffer = '';
   let pendingUsage: StreamUsage | undefined;
   let stopped = false;
+  // Cloudflare Workers AI puts usage on its finish frame that is not the total:
+  // all zeros direct, or the last chunk's own counts through AI Gateway (which
+  // tags every chunk). The total arrives in a later frame. Usage without prompt
+  // tokens cannot be a request's total, so a finish that comes with it is held
+  // here until a frame whose usage has prompt tokens, `[DONE]` or the stream end.
+  let heldFinishReason: string | null = null;
 
   // Accumulate native `delta.tool_calls` fragments by index; flush as
   // structured native_tool_call events on finish_reason / [DONE] / clean
@@ -241,7 +251,7 @@ export async function* openAISSEPump(opts: OpenAISSEPumpOptions): AsyncIterable<
     if (!trimmed) return;
     if (trimmed === 'data: [DONE]' || trimmed === 'data:[DONE]') {
       yield* flushNativeToolCalls();
-      yield { type: 'done', finishReason: 'stop', usage: pendingUsage };
+      yield { type: 'done', finishReason: heldFinish(), usage: pendingUsage };
       stopped = true;
       return;
     }
@@ -286,6 +296,13 @@ export async function* openAISSEPump(opts: OpenAISSEPumpOptions): AsyncIterable<
     // Usage may arrive on an intermediate frame or alongside finish_reason.
     if (parsed.usage) {
       pendingUsage = mapOpenAIUsage(parsed.usage);
+    }
+    if (heldFinishReason !== null) {
+      if (!isPartialUsage(pendingUsage)) {
+        yield { type: 'done', finishReason: heldFinish(), usage: pendingUsage };
+        stopped = true;
+      }
+      return;
     }
 
     const choice = parsed.choices?.[0];
@@ -400,6 +417,10 @@ export async function* openAISSEPump(opts: OpenAISSEPumpOptions): AsyncIterable<
         stopped = true;
         return;
       }
+      if (parsed.usage && isPartialUsage(pendingUsage)) {
+        heldFinishReason = choice.finish_reason;
+        return;
+      }
       yield {
         type: 'done',
         finishReason: mapOpenAIFinishReason(choice.finish_reason),
@@ -407,6 +428,10 @@ export async function* openAISSEPump(opts: OpenAISSEPumpOptions): AsyncIterable<
       };
       stopped = true;
     }
+  }
+
+  function heldFinish(): ReturnType<typeof mapOpenAIFinishReason> {
+    return heldFinishReason === null ? 'stop' : mapOpenAIFinishReason(heldFinishReason);
   }
 
   const onAbort = () => {
@@ -449,7 +474,7 @@ export async function* openAISSEPump(opts: OpenAISSEPumpOptions): AsyncIterable<
       if (stopped) return;
     }
     yield* flushNativeToolCalls();
-    yield { type: 'done', finishReason: 'stop', usage: pendingUsage };
+    yield { type: 'done', finishReason: heldFinish(), usage: pendingUsage };
   } finally {
     signal?.removeEventListener('abort', onAbort);
     try {
